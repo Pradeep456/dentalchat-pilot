@@ -1,0 +1,170 @@
+"use client";
+
+import { Plus, Trash2 } from "lucide-react";
+import { type FormEvent, useEffect, useState } from "react";
+import { browserApi, errorText } from "@/lib/browser-api";
+import type { Day, OfficeHours } from "@/lib/types";
+
+type Office = {
+  id: string; name: string; address: string; phone: string | null; notification_email: string | null;
+  timezone: string; hours: OfficeHours; is_default: boolean;
+};
+
+const week: [Day, string][] = [
+  ["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"],
+  ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"],
+];
+
+export function LocationsTab() {
+  const [locations, setLocations] = useState<Office[]>();
+  const [editing, setEditing] = useState<string>();
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const existing = locations?.find(({ id }) => id === editing);
+
+  useEffect(() => {
+    let active = true;
+    browserApi<{ locations: Office[] }>("/api/locations").then(
+      (data) => { if (active) setLocations(data.locations); },
+      (failure) => { if (active) setError(errorText(failure)); },
+    );
+    return () => { active = false; };
+  }, []);
+
+  function select(id?: string) {
+    setEditing(id);
+    setError("");
+    setNotice("");
+    setRevision((value) => value + 1);
+  }
+
+  async function save(body: Record<string, unknown>) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const { location } = await browserApi<{ location: Office }>(
+        existing ? `/api/locations/${existing.id}` : "/api/locations", existing ? "PATCH" : "POST", body,
+      );
+      setLocations((previous) => [...(previous ?? []).filter(({ id }) => id !== location.id).map((item) =>
+        location.is_default ? { ...item, is_default: false } : item), location].sort((a, b) => a.name.localeCompare(b.name)));
+      setEditing(location.id);
+      setNotice(existing ? "Location updated." : "Location added.");
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(office: Office) {
+    if (!window.confirm(`Delete ${office.name}? Existing inquiries will be kept without this location.`)) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await browserApi(`/api/locations/${office.id}`, "DELETE");
+      setLocations((previous) => previous?.filter(({ id }) => id !== office.id));
+      if (editing === office.id) setEditing(undefined);
+      setNotice("Location deleted.");
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="dash-grid">
+      <section className="dc-card">
+        <h2>Practice locations</h2>
+        <p className="dc-muted">Add each office so visitors can see its hours and send an inquiry to the right team.</p>
+        {notice && <p className="dc-alert" role="status">{notice}</p>}
+        {error && <p className="dc-alert dc-error" role="alert">{error}</p>}
+        {locations ? (
+          locations.length ? <ul className="location-list">
+            {locations.map((location) => (
+              <li key={location.id}>
+                <div><strong>{location.name}</strong> {location.is_default && <span className="dc-badge">Default</span>}<p>{location.address}</p></div>
+                <div className="dc-actions">
+                  <button className="dc-button dc-small" type="button" onClick={() => select(location.id)} disabled={busy} aria-label={`Edit ${location.name}`}>Edit</button>
+                  <button className="dc-button dc-small dc-danger" type="button" onClick={() => remove(location)} disabled={busy} aria-label={`Delete ${location.name}`}><Trash2 size={15} aria-hidden="true" /></button>
+                </div>
+              </li>
+            ))}
+          </ul> : <p className="empty-state">No locations yet. Add your first office using the form.</p>
+        ) : !error && <p className="dc-muted" role="status">Loading locations…</p>}
+        <button className="dc-button" type="button" disabled={busy} onClick={() => select()}><Plus size={16} aria-hidden="true" /> New location</button>
+      </section>
+      <LocationEditor key={`${existing?.id ?? "new"}:${revision}`} existing={existing} busy={busy} save={save} />
+    </div>
+  );
+}
+
+function LocationEditor({ existing, busy, save }: { existing?: Office; busy: boolean; save: (body: Record<string, unknown>) => void }) {
+  const [hours, setHours] = useState<OfficeHours>(existing?.hours ?? {});
+
+  function addInterval(day: Day) {
+    setHours((current) => ({ ...current, [day]: [...(current[day] ?? []), { open: "09:00", close: "17:00" }] }));
+  }
+
+  function removeInterval(day: Day, index: number) {
+    setHours((current) => ({ ...current, [day]: current[day]?.filter((_, slot) => slot !== index) ?? [] }));
+  }
+
+  function changeInterval(day: Day, index: number, field: "open" | "close", value: string) {
+    setHours((current) => ({ ...current, [day]: current[day]?.map((interval, slot) =>
+      slot === index ? { ...interval, [field]: value } : interval) ?? [] }));
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    save({ ...Object.fromEntries(values), hours, is_default: values.has("is_default") });
+  }
+
+  return (
+    <section className="dc-card">
+      <h2>{existing ? `Edit ${existing.name}` : "Add a location"}</h2>
+      <form className="dc-form" onSubmit={submit}>
+        <label>Location name<input name="name" defaultValue={existing?.name} maxLength={120} required /></label>
+        <label>Address<input name="address" defaultValue={existing?.address} maxLength={300} required /></label>
+        <div className="paired-fields">
+          <label>Phone<input type="tel" name="phone" defaultValue={existing?.phone ?? ""} maxLength={40} /></label>
+          <label>Notification email<input type="email" name="notification_email" maxLength={254} defaultValue={existing?.notification_email ?? ""} /></label>
+        </div>
+        <label>Time zone<input name="timezone" list="location-timezones" defaultValue={existing?.timezone || "America/Chicago"} maxLength={80} required />
+          <datalist id="location-timezones">
+            {["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu", "UTC", "Europe/London"].map((tz) => <option key={tz} value={tz} />)}
+          </datalist>
+        </label>
+        <label className="checkbox-field"><input type="checkbox" name="is_default" defaultChecked={existing?.is_default} /> Make this the default location</label>
+        <fieldset className="weekly-hours">
+          <legend>Weekly office hours</legend>
+          {week.map(([day, label]) => {
+            const intervals = hours[day] ?? [];
+            return (
+              <div key={day} className="hours-day">
+                <div className="hours-label"><strong>{label}</strong>{intervals.length === 0 && <span>Closed</span>}</div>
+                <div className="hours-intervals">
+                  {intervals.map((interval, i) => (
+                    <div className="hours-interval" key={i}>
+                      <input type="time" value={interval.open} aria-label={`${label} opening time ${i + 1}`} required onChange={(event) => changeInterval(day, i, "open", event.target.value)} />
+                      <span>–</span>
+                      <input type="time" value={interval.close} aria-label={`${label} closing time ${i + 1}`} required onChange={(event) => changeInterval(day, i, "close", event.target.value)} />
+                      <button type="button" className="dc-button dc-small dc-danger" onClick={() => removeInterval(day, i)} aria-label={`Remove ${label} hours ${i + 1}`}>×</button>
+                    </div>
+                  ))}
+                  {intervals.length < 5 && <button type="button" className="dc-button dc-small" onClick={() => addInterval(day)} aria-label={`Add ${label} hours`}>Add hours</button>}
+                </div>
+              </div>
+            );
+          })}
+        </fieldset>
+        <button className="dc-button dc-primary" type="submit" disabled={busy}>{busy ? "Saving…" : existing ? "Save location" : "Add location"}</button>
+      </form>
+    </section>
+  );
+}
