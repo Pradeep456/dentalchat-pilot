@@ -11,7 +11,8 @@ import type {
 
 export type PracticeSettings = Partial<Pick<Practice, "name" | "website_url" | "notification_email" | "brand_color" | "widget_title" | "welcome_message">>;
 export type NewLocation = Pick<Location, "name" | "address" | "email" | "timezone" | "office_hours"> &
-  Partial<Pick<Location, "phone" | "is_default">>;
+  Partial<Pick<Location, "phone" | "is_default" | "bookingUrl">>;
+type LocationRow = Omit<Location, "bookingUrl"> & { booking_url: string | null };
 export type NewChunk = Omit<DocumentChunk, "id" | "practice_id" | "created_at">;
 export type NewLead = Omit<Lead, "id" | "practice_id" | "delivery_status" | "notification_recipient" | "email_sent" | "email_sent_to" | "notified_at" | "created_at">;
 
@@ -155,9 +156,16 @@ export async function getLocalAccount(email: string): Promise<LocalAccount | nul
   return (await readStore()).accounts.find((row) => row.email === email) ?? null;
 }
 
+function fromLocationRow({ booking_url, ...location }: LocationRow): Location {
+  return { ...location, bookingUrl: booking_url ?? undefined };
+}
+
 export async function listLocations(practiceId: string): Promise<Location[]> {
   const db = client();
-  if (db) return unwrapRequired(await db.from("locations").select("*").eq("practice_id", practiceId).order("name"));
+  if (db) {
+    const rows: LocationRow[] = unwrapRequired(await db.from("locations").select("*").eq("practice_id", practiceId).order("name"));
+    return rows.map(fromLocationRow);
+  }
   return (await readStore()).locations.filter((row) => row.practice_id === practiceId)
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -165,9 +173,12 @@ export async function listLocations(practiceId: string): Promise<Location[]> {
 export async function saveLocation(practiceId: string, data: NewLocation, locationId?: string): Promise<Location> {
   const db = client();
   if (db) {
-    return unwrapRequired(await db.rpc("save_location", {
-      p_practice_id: practiceId, p_location_id: locationId ?? null, p_location: data,
+    const { bookingUrl, ...fields } = data;
+    const row: LocationRow = unwrapRequired(await db.rpc("save_location", {
+      p_practice_id: practiceId, p_location_id: locationId ?? null,
+      p_location: { ...fields, ...("bookingUrl" in data ? { booking_url: bookingUrl ?? null } : {}) },
     }).single());
+    return fromLocationRow(row);
   }
   return mutateStore((store) => {
     if (!store.practices.some((row) => row.id === practiceId)) throw new Error("Practice not found");

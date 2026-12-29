@@ -1,4 +1,4 @@
-import { ApiError, emailAddress, parseHours, phoneNumber, requiredText, timezoneName } from "@/lib/api";
+import { ApiError, emailAddress, parseHours, phoneNumber, requiredText, timezoneName, websiteUrl } from "@/lib/api";
 import type { NewLocation } from "@/lib/db";
 import type { Location } from "@/lib/types";
 
@@ -8,6 +8,7 @@ export function locationSettings(body: Record<string, unknown>, existing?: Locat
     name: existing && !("name" in body) ? existing.name : requiredText(body.name, "name", 120),
     address: existing && !("address" in body) ? existing.address : requiredText(body.address, "address", 300),
     phone: "phone" in body ? body.phone == null || body.phone === "" ? null : phoneNumber(body.phone) : existing?.phone ?? null,
+    ...("bookingUrl" in body ? { bookingUrl: websiteUrl(body.bookingUrl, "Online booking URL", { preserveFragment: true }) ?? undefined } : {}),
     email: "notification_email" in body
       ? body.notification_email == null || body.notification_email === "" ? null : emailAddress(body.notification_email, "notification_email")
       : existing?.email ?? null,

@@ -7,7 +7,7 @@ import type { Day, LocationSuggestion, OfficeHours } from "@/lib/types";
 
 type Office = {
   id: string; name: string; address: string; phone: string | null; notification_email: string | null;
-  timezone: string; hours: OfficeHours; is_default: boolean;
+  timezone: string; hours: OfficeHours; is_default: boolean; bookingUrl?: string;
 };
 
 const week: [Day, string][] = [
@@ -110,7 +110,9 @@ export function LocationsTab() {
           locations.length ? <ul className="location-list">
             {locations.map((location) => (
               <li key={location.id}>
-                <div><strong>{location.name}</strong> {location.is_default && <span className="dc-badge">Default</span>}<p>{location.address}</p></div>
+                <div><strong>{location.name}</strong> {location.is_default && <span className="dc-badge">Default</span>}<p>{location.address}</p>
+                  {location.bookingUrl && <a className="dc-link" href={location.bookingUrl} target="_blank" rel="noopener noreferrer">Online booking</a>}
+                </div>
                 <div className="dc-actions">
                   <button className="dc-button dc-small" type="button" onClick={() => select(location.id)} disabled={busy} aria-label={`Edit ${location.name}`}>Edit</button>
                   <button className="dc-button dc-small dc-danger" type="button" onClick={() => remove(location)} disabled={busy} aria-label={`Delete ${location.name}`}><Trash2 size={15} aria-hidden="true" /></button>
@@ -164,6 +166,8 @@ function LocationEditor({ existing, suggestion, busy, save }: { existing?: Offic
       <form className="dc-form" onSubmit={submit}>
         <label>Location name<input name="name" defaultValue={initial?.name} maxLength={120} required /></label>
         <label>Address<input name="address" defaultValue={initial?.address} maxLength={300} required /></label>
+        <label>Online booking URL<input type="url" name="bookingUrl" defaultValue={existing?.bookingUrl} maxLength={2048}
+          placeholder="https://... (NexHealth, Zocdoc, Open Dental, etc.)" /></label>
         <div className="paired-fields">
           <label>Phone<input type="tel" name="phone" defaultValue={initial?.phone ?? ""} maxLength={40} /></label>
           <label>Notification email<input type="email" name="notification_email" maxLength={254} defaultValue={existing?.notification_email ?? ""} /></label>

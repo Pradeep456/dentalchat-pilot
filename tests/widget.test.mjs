@@ -26,6 +26,7 @@ class Element {
   }
   replaceChildren(...children) { this.children = []; this.append(...children); }
   setAttribute(name, value) { this.attributes[name] = value; }
+  removeAttribute(name) { delete this.attributes[name]; }
   attachShadow() { this.shadowRoot = new Element("shadow"); return this.shadowRoot; }
   addEventListener(name, callback) { this.listeners[name] = callback; }
   emit(name) { return this.listeners[name]?.({ preventDefault() {} }); }
@@ -61,8 +62,8 @@ function widget({ practiceId = "test-practice", apiBase, serve }) {
 
 const closed = { isOpen: false, hoursSummary: "Mon: 8:00 AM–5:00 PM" };
 const offices = [
-  { id: "downtown", name: "Downtown", is_default: true, officeStatus: closed },
-  { id: "westside", name: "Westside", officeStatus: { ...closed, isOpen: true } },
+  { id: "downtown", name: "Downtown", is_default: true, officeStatus: closed, bookingUrl: "javascript:alert(1)" },
+  { id: "westside", name: "Westside", officeStatus: { ...closed, isOpen: true }, bookingUrl: "https://booking.example/westside" },
 ];
 const success = (value) => ({ ok: true, json: async () => value });
 
@@ -89,17 +90,24 @@ test("embedded widget mounts a branded shadow UI, selects an office, and capture
   assert.equal(pick("badge").textContent, "Closed now");
   assert.match(pick("hours").textContent, /8:00 AM/);
   assert.equal(pick("bubble").textContent, "Welcome!");
+  const online = root.one((node) => node.tag === "a" && node.textContent === "Book Online");
+  assert.equal(online.hidden, true);
   const message = pick("composer").one((node) => node.tag === "input");
   message.value = "Book an appointment";
   pick("composer").emit("submit");
   await setImmediate();
   assert.equal(pick("actions").children.length, 2);
+  assert.equal(online.hidden, true);
   pick("actions").children[1].emit("click");
   await setImmediate();
   assert.equal(requests[2].values.locationId, "westside");
   assert.equal(requests[2].values.conversationId, "dialog");
   assert.equal(pick("badge").textContent, "Open now");
   assert.equal(pick("lead").elements.namedItem("intent").value, "appointment");
+  assert.equal(online.hidden, false);
+  assert.equal(online.attributes.href, offices[1].bookingUrl);
+  assert.equal(online.target, "_blank");
+  assert.equal(online.rel, "noopener noreferrer");
   const lead = pick("lead");
   lead.elements.namedItem("name").value = "Visitor";
   lead.elements.namedItem("phone").value = "312-555-0100";
@@ -110,6 +118,13 @@ test("embedded widget mounts a branded shadow UI, selects an office, and capture
   assert.equal(requests.at(-1).values.email, "visitor@example.test");
   assert.equal(Boolean(pick("lead")), false);
   assert.ok(root.one((node) => node.textContent.includes("Your inquiry was saved")));
+  const picker = root.one((node) => node.attributes["aria-label"] === "Choose office location");
+  for (const id of ["downtown", ""]) {
+    picker.value = id;
+    picker.emit("change");
+    assert.equal(online.hidden, true);
+    assert.equal(online.attributes.href, undefined);
+  }
 });
 
 test("widget ignores empty embeds and recovers from a config failure using the API override", async () => {

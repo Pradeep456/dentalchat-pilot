@@ -217,6 +217,32 @@ test("practice and office APIs enforce authentication and public config omits no
   assert.equal((await post(login, signupInput)).data.practice.id, practiceId);
 });
 
+test("locations can add, update and clear public booking links", async () => {
+  cookieJar.clear();
+  const { data: { practice } } = await post(signup, {
+    email: "booking@example.test", password: "Good Example password", practiceName: "Booking Dental",
+    notificationEmail: "owner@example.test",
+  });
+  const details = { name: "East", address: "1 Main Street" };
+  assert.equal((await post(addLocation, { ...details, bookingUrl: "javascript:alert(1)" })).response.status, 400);
+  const link = "https://booking.example/office?clinic=east#/new-patient";
+  const addition = await post(addLocation, { ...details, bookingUrl: link });
+  assert.equal(addition.response.status, 201);
+  const params = { id: addition.data.location.id };
+  assert.equal(addition.data.location.bookingUrl, link);
+  const patch = (body) => call(editLocation, "PATCH", body, { params });
+  assert.equal((await patch({ address: "2 Main Street" })).data.location.bookingUrl, link);
+  assert.equal((await patch({ bookingUrl: "https://person:password@booking.example" })).response.status, 400);
+  const config = async () => (await call(widget, "GET", undefined, { params: { practiceId: practice.id } })).data.locations[0];
+  assert.equal((await config()).bookingUrl, link);
+  const updated = "http://booking.example/east";
+  assert.equal((await patch({ bookingUrl: updated })).data.location.bookingUrl, updated);
+  assert.equal((await config()).bookingUrl, updated);
+  assert.equal((await patch({ bookingUrl: "" })).response.status, 200);
+  assert.equal((await config()).bookingUrl, undefined);
+  assert.equal((await call(listLocations, "GET")).data.locations[0].bookingUrl, undefined);
+});
+
 test("crawl, chat, and lead APIs work end to end with location scope, closed hours, fallbacks, and routing", async (t) => {
   cookieJar.clear();
   const fetched = [];

@@ -22,6 +22,7 @@ export interface Location {
   address: string;
   email: string | null;
   phone: string | null;
+  bookingUrl?: string;
   is_default: boolean;
   timezone: string;
   office_hours: OfficeHours;

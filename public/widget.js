@@ -21,7 +21,7 @@
     button, input, select, textarea { font: inherit; }
     button { cursor: pointer; }
     button:disabled { cursor: not-allowed; opacity: .62; }
-    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
     .launcher, .primary { border: 0; background: var(--brand); color: var(--on-brand); font-weight: 700; }
     .launcher { display: flex; gap: 9px; align-items: center; margin-left: auto; border-radius: 999px; padding: 13px 19px; box-shadow: 0 8px 28px #163a3a40; }
     .launcher-icon { display: inline-grid; place-items: center; width: 21px; height: 18px; border: 1.5px solid currentColor; border-radius: 6px; font-size: 10px; }
@@ -47,6 +47,8 @@
     .chip { border: 1px solid #b9ccc7; border-radius: 999px; background: #fff; color: #18332f; padding: 5px 11px; font-size: 12px; font-weight: 650; }
     .primary { border-radius: 8px; padding: 8px 12px; }
     .bottom { padding: 9px 12px 12px; border-top: 1px solid #d7e5e1; background: #fff; }
+    .bottom-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .online-booking { text-decoration: none; background: var(--brand); color: var(--on-brand); }
     .composer { display: flex; gap: 6px; margin-top: 7px; }
     .composer input { flex: 1; }
     .lead { display: grid; gap: 8px; margin: 4px 0 10px; padding: 11px; border: 1px solid #cfe1dc; border-radius: 12px; background: #fff; }
@@ -143,6 +145,12 @@
     const bottom = el("footer", "bottom");
     const book = button("chip", "Book / Contact Us");
     book.disabled = true;
+    const bookOnline = el("a", "chip online-booking", "Book Online");
+    bookOnline.hidden = true;
+    bookOnline.target = "_blank";
+    bookOnline.rel = "noopener noreferrer";
+    const bottomActions = el("div", "bottom-actions");
+    bottomActions.append(book, bookOnline);
     const composer = el("form", "composer");
     const input = el("input");
     input.placeholder = "Ask a question…";
@@ -153,7 +161,7 @@
     send.type = "submit";
     send.disabled = true;
     composer.append(input, send);
-    bottom.append(book, composer);
+    bottom.append(bottomActions, composer);
     panel.append(head, stream, bottom);
     root.append(styles, panel, trigger);
     document.body.append(host);
@@ -203,11 +211,28 @@
       hours.textContent = officeStatus.hoursSummary;
     }
 
+    function updateBookingLink() {
+      bookOnline.hidden = true;
+      bookOnline.removeAttribute("href");
+      if (detectedIntent !== "appointment") return;
+      const url = locations.find((location) => location.id === selectedLocationId)?.bookingUrl;
+      if (!url) return;
+      try {
+        const parsed = new URL(url);
+        if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) return;
+        bookOnline.setAttribute("href", parsed.href);
+        bookOnline.hidden = false;
+      } catch {
+        return;
+      }
+    }
+
     function chooseLocation(id) {
       selectedLocationId = id || undefined;
       picker.value = id || "";
       const current = locations.find((location) => location.id === id) || locations.find((location) => location.is_default);
       showHours(current?.officeStatus);
+      updateBookingLink();
       if (leadForm?.elements.namedItem("locationId")) leadForm.elements.namedItem("locationId").value = id || "";
       if (pendingQuestion && id) void sendQuestion(pendingQuestion, false);
     }
@@ -267,6 +292,7 @@
         detectedIntent = reply.detectedIntent || "general";
         selectedLocationId = reply.selectedLocationId || undefined;
         picker.value = selectedLocationId || "";
+        updateBookingLink();
         showHours(reply.officeStatus);
         announce("");
         bubble(reply.reply);

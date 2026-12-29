@@ -79,7 +79,7 @@ export function SetupTab({ practice, onPractice }: { practice: Practice; onPract
           </button>
         </div>
         {copyNote && <p className="dc-alert" role="status">{copyNote}</p>}
-        {preview && <iframe key={previewVersion} className="widget-preview" sandbox="allow-scripts" srcDoc={previewDocument} title="Live DentalChat widget preview" />}
+        {preview && <iframe key={previewVersion} className="widget-preview" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" srcDoc={previewDocument} title="Live DentalChat widget preview" />}
       </section>
     </div>
   );

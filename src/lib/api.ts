@@ -112,13 +112,13 @@ export function phoneNumber(value: unknown, field = "phone") {
   return phone;
 }
 
-export function websiteUrl(value: unknown, field: string) {
+export function websiteUrl(value: unknown, field: string, { preserveFragment = false } = {}) {
   const input = optionalText(value, field, 2048);
   if (!input) return null;
   try {
     const url = new URL(input);
     if (["http:", "https:"].includes(url.protocol) && !url.username && !url.password) {
-      url.hash = "";
+      if (!preserveFragment) url.hash = "";
       return url.href;
     }
   } catch {}
@@ -146,7 +146,7 @@ export function widgetPracticeId(value: unknown) {
 export function locationFields(location: Location) {
   return {
     id: location.id, name: location.name, address: location.address, phone: location.phone,
-    timezone: location.timezone, hours: location.office_hours, is_default: location.is_default,
+    timezone: location.timezone, hours: location.office_hours, is_default: location.is_default, bookingUrl: location.bookingUrl,
   };
 }
 
