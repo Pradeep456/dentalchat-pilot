@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import test from "node:test";
 import { fetchCrawlPage, isPublicAddress } from "@/lib/crawl-network";
 import { chunkText, inferPageLocation, parseDentalHtml } from "@/lib/crawler";
@@ -55,4 +57,42 @@ test("non-public addresses, unusual port numbers, and local paths outside the de
   const deadline = Date.now() + 1_000;
   await assert.rejects(fetchCrawlPage(new URL("http://127.0.0.1/"), deadline), /Private, loopback/);
   await assert.rejects(fetchCrawlPage(new URL("http://127.0.0.1:45223/demo-site"), deadline), /standard HTTP/);
+});
+
+test("crawler accepts HTML up to 3 MB and rejects oversized declared or streamed bodies", async (t) => {
+  const page = Buffer.alloc(3_000_000, "x");
+  const server = createServer((request, response) => {
+    response.setHeader("Content-Type", "text/html");
+    switch (request.url) {
+      case "/demo-site/empty":
+        response.end();
+        break;
+      case "/demo-site/oversized-length":
+        response.setHeader("Content-Length", page.length + 1);
+        response.end();
+        break;
+      case "/demo-site/oversized-stream":
+        response.write(page);
+        response.end("x");
+        break;
+      default:
+        response.setHeader("Content-Length", page.length);
+        response.end(page);
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await once(server, "listening");
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const previousOrigin = process.env.NEXT_PUBLIC_APP_URL;
+  process.env.NEXT_PUBLIC_APP_URL = origin;
+  t.after(() => {
+    if (previousOrigin === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+    else process.env.NEXT_PUBLIC_APP_URL = previousOrigin;
+  });
+  const get = (path) => fetchCrawlPage(new URL(path, origin), Date.now() + 4_500);
+  assert.equal(Buffer.byteLength((await get("/demo-site")).html), page.length);
+  assert.equal((await get("/demo-site/empty")).html, "");
+  await assert.rejects(get("/demo-site/oversized-length"), /HTML page is too large/);
+  await assert.rejects(get("/demo-site/oversized-stream"), /HTML page is too large/);
 });
