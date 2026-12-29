@@ -37,8 +37,12 @@ export interface DocumentChunk {
   content: string;
   embedding: number[];
   embedding_model: string;
+  metadata?: { sourceType: "crawl" } | { sourceType: "upload"; docId: string; fileName: string };
   created_at: string;
 }
+
+export type KnowledgeDocument = { docId: string; fileName: string; chunksStored: number };
+export type LocationSuggestion = { name: string; address: string; phone: string | null; timezone: string | null; hours: OfficeHours };
 
 export type MatchedChunk = Omit<DocumentChunk, "embedding" | "embedding_model"> & {
   similarity: number;

@@ -13,10 +13,14 @@ import { GET as listLocations, POST as addLocation } from "@/app/api/locations/r
 import { DELETE as removeLocation, PATCH as editLocation } from "@/app/api/locations/[id]/route";
 import { GET as indexedPages, POST as crawl } from "@/app/api/crawl/route";
 import { POST as chat, OPTIONS as chatOptions } from "@/app/api/chat/route";
+import { GET as listKnowledge, POST as addKnowledge } from "@/app/api/knowledge/route";
+import { DELETE as removeKnowledge } from "@/app/api/knowledge/[docId]/route";
+import { POST as extractOffices } from "@/app/api/locations/extract/route";
 import { GET as listLeads, POST as addLead } from "@/app/api/leads/route";
 import { GET as conversations } from "@/app/api/conversations/route";
 import { GET as widget } from "@/app/api/widget/[practiceId]/config/route";
 import { DEMO_LOGIN_EMAIL, DEMO_LOGIN_PASSWORD, DEMO_PRACTICE_ID, DEMO_WIDGET_ID } from "@/lib/demo";
+import { replaceDocumentChunks } from "@/lib/db";
 import { cookieJar } from "./cookies.mjs";
 
 const originalDirectory = process.cwd();
@@ -49,6 +53,123 @@ async function call(handler, method, body, { params = {}, origin } = {}) {
 function post(handler, body, options) {
   return call(handler, "POST", body, options);
 }
+
+function textPdf() {
+  const stream = "BT /F1 12 Tf 72 720 Td (Payment plans are available.) Tj ET";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = objects.map((body, index) => {
+    const offset = pdf.length;
+    pdf += `${index + 1} 0 obj\n${body}\nendobj\n`;
+    return offset;
+  });
+  const end = pdf.length;
+  return pdf + `xref\n0 6\n0000000000 65535 f \n${offsets.map((offset) =>
+    `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${end}\n%%EOF\n`;
+}
+
+test("knowledge notes and file uploads are indexed, survive replacement, and are tenant scoped", async () => {
+  cookieJar.clear();
+  assert.equal((await call(listKnowledge, "GET")).response.status, 401);
+  const owner = { email: "knowledge@example.test", password: "Good Example password", practiceName: "Knowledge Dental",
+    notificationEmail: "inbox@example.test" };
+  const signedUp = await post(signup, owner);
+  assert.equal(signedUp.response.status, 201);
+  const practiceId = signedUp.data.practice.id;
+  assert.deepEqual((await call(listKnowledge, "GET")).data, { documents: [] });
+  assert.equal((await post(addKnowledge, { title: "Empty", content: "" })).response.status, 400);
+  assert.equal((await post(addKnowledge, { title: "Wrong office", content: "Not stored", locationId: "00000000-0000-4000-8000-000000000001" })).response.status, 404);
+  const locationId = (await post(addLocation, { name: "Main Office", address: "5 Main Street" })).data.location.id;
+  const note = await post(addKnowledge, { title: "Insurance FAQ", content: "We accept Delta Dental insurance.", locationId });
+  assert.equal(note.response.status, 201);
+  const upload = async (name, content) => {
+    const form = new FormData();
+    form.append("file", new File([content], name));
+    const response = await addKnowledge(new Request(requestOrigin, { method: "POST", body: form }));
+    return { status: response.status, data: await response.json() };
+  };
+  const text = await upload("policies.txt", "We offer sedation dentistry.");
+  assert.equal(text.status, 201);
+  assert.equal((await upload("faq.md", "# FAQ\nWe offer night guards.")).status, 201);
+  assert.equal((await upload("financing.pdf", textPdf())).status, 201);
+  assert.equal((await upload("unknown.pdf", "Not a PDF")).status, 422);
+  assert.equal((await upload("empty.txt", " \n")).status, 422);
+  assert.equal((await upload("office.html", "Not supported")).status, 415);
+  assert.equal((await upload("oversize.txt", new Uint8Array(5_000_001))).status, 413);
+  const documents = (await call(listKnowledge, "GET")).data.documents;
+  assert.equal(documents.length, 4);
+  assert.ok(documents.every(({ chunksStored }) => chunksStored === 1));
+  await replaceDocumentChunks(practiceId, [{
+    source_url: "https://dental.example/services", page_title: "Services", content: "We offer dental cleanings.",
+    location_id: null, embedding: [], embedding_model: "unused",
+  }]);
+  await replaceDocumentChunks(practiceId, []);
+  assert.deepEqual((await call(listKnowledge, "GET")).data.documents, documents);
+  assert.deepEqual((await call(indexedPages, "GET")).data.pages, []);
+  const visitorChat = (message, fields = {}) => post(chat, { practiceId, message, visitorId: "kb-visitor", ...fields });
+  assert.match((await visitorChat("Do you offer sedation dentistry?")).data.reply, /We offer sedation dentistry/);
+  assert.match((await visitorChat("Do you accept Delta Dental insurance?", { locationId })).data.reply, /We accept Delta Dental insurance/);
+  const params = { docId: text.data.document.docId };
+  await post(logout);
+  await post(signup, { ...owner, email: "other-knowledge@example.test" });
+  assert.equal((await call(removeKnowledge, "DELETE", undefined, { params })).response.status, 404);
+  await post(logout);
+  await post(login, owner);
+  assert.equal((await call(removeKnowledge, "DELETE", undefined, { params })).response.status, 204);
+  assert.equal((await call(removeKnowledge, "DELETE", undefined, { params })).response.status, 404);
+  assert.doesNotMatch((await visitorChat("Do you offer sedation dentistry?")).data.reply, /We offer sedation dentistry/);
+});
+
+test("office detection reads only crawl content and returns suggestions without saving", async (t) => {
+  cookieJar.clear();
+  assert.equal((await post(extractOffices)).response.status, 401);
+  const signedUp = await post(signup, {
+    email: "detect@example.test", password: "Good Example password", practiceName: "Detect Dental",
+    notificationEmail: "inbox@example.test",
+  });
+  assert.equal(signedUp.response.status, 201);
+  const { practice } = signedUp.data;
+  await post(addKnowledge, { title: "Other office", content: "55 South Street. 818-555-0100." });
+  assert.deepEqual((await post(extractOffices)).data, { locations: [] });
+  await replaceDocumentChunks(practice.id, [{
+    source_url: "https://dental.example/downtown", page_title: "Downtown | Detect Dental",
+    content: "Downtown office. 34 Elm Avenue, Suite 2. (818) 555-0123. Monday–Tuesday 8 AM–5 PM. 9 AM–1 PM Saturday. America/Los_Angeles.",
+    location_id: null, embedding: [], embedding_model: "unused",
+  }]);
+  const expected = { name: "Downtown", address: "34 Elm Avenue, Suite 2", phone: "(818) 555-0123", timezone: "America/Los_Angeles",
+    hours: { mon: [{ open: "08:00", close: "17:00" }], tue: [{ open: "08:00", close: "17:00" }], sat: [{ open: "09:00", close: "13:00" }] } };
+  assert.deepEqual((await post(extractOffices)).data, { locations: [expected] });
+  assert.deepEqual((await call(listLocations, "GET")).data, { locations: [] });
+  assert.equal((await post(extractOffices, undefined, { origin: "https://other.example" })).response.status, 403);
+
+  for (const provider of ["GEMINI", "OPENAI"]) {
+    const key = `${provider}_API_KEY`;
+    process.env[key] = "test-key";
+    try {
+      const request = t.mock.method(globalThis, "fetch", async (url, options) => {
+        const input = JSON.stringify(JSON.parse(options.body));
+        assert.match(input, /34 Elm Avenue/);
+        assert.doesNotMatch(input, /55 South Street/);
+        const text = JSON.stringify({ locations: [expected, expected, { name: "Missing address" }] });
+        return Response.json(provider === "GEMINI"
+          ? { candidates: [{ content: { parts: [{ text }] } }] }
+          : { choices: [{ message: { content: text } }] });
+      });
+      assert.deepEqual((await post(extractOffices)).data, { locations: [expected] });
+      request.mock.mockImplementation(async () => new Response(null, { status: 429 }));
+      assert.equal((await post(extractOffices)).response.status, 502);
+      request.mock.restore();
+    } finally {
+      delete process.env[key];
+    }
+  }
+});
 
 test("practice and office APIs enforce authentication and public config omits notification addresses", async () => {
   cookieJar.clear();

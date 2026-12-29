@@ -102,9 +102,9 @@ async function geminiEmbeddings(texts: string[]) {
 
 function passages(chunks: MatchedChunk[]) {
   const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
-  return chunks.flatMap((chunk) => [...segmenter.segment(chunk.content)]
-    .map(({ segment }) => ({ text: segment.trim(), chunk }))
-    .filter(({ text }) => text.length > 8))
+  return chunks.flatMap((chunk) => [...segmenter.segment(chunk.content.replace(/\b(Dr|Mr|Mrs|Ms)\./gi, "$1·"))]
+    .map(({ segment, index }) => ({ text: chunk.content.slice(index, index + segment.length).trim(), chunk }))
+    .filter(({ text }) => text.length > 8 && !/\b(?:Dr|Mr|Mrs|Ms)\.$/i.test(text)))
     .slice(0, 40);
 }
 
@@ -128,39 +128,48 @@ function passageInput(question: string, candidates: ReturnType<typeof passages>)
 }
 
 async function openAIPassages(question: string, candidates: ReturnType<typeof passages>) {
+  return selectedPassages(await openAIJson(passageInstruction, passageInput(question, candidates)), candidates);
+}
+
+export async function openAIJson(instruction: string, input: string) {
   const openai = new OpenAI({ timeout: 8_000, maxRetries: 0 });
   const completion = await openai.chat.completions.create({
     model: process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini",
     messages: [
       {
         role: "system",
-        content: passageInstruction,
+        content: instruction,
       },
-      { role: "user", content: passageInput(question, candidates) },
+      { role: "user", content: input },
     ],
     response_format: { type: "json_object" },
   });
-  return selectedPassages(completion.choices[0]?.message.content, candidates);
+  return completion.choices[0]?.message.content ?? "";
 }
 
 async function geminiPassages(question: string, candidates: ReturnType<typeof passages>) {
+  const content = await geminiJson(passageInstruction, passageInput(question, candidates), 800, {
+    type: "OBJECT",
+    properties: { indices: { type: "ARRAY", maxItems: 2, items: { type: "INTEGER" } } },
+    required: ["indices"],
+  });
+  return selectedPassages(content, candidates);
+}
+
+export async function geminiJson(instruction: string, input: string, maxOutputTokens: number, responseSchema?: object) {
   const model = (process.env.GEMINI_CHAT_MODEL || "gemini-3.5-flash-lite").replace(/^models\//, "");
   const completion = await geminiRequest<{
     candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
   }>(model, "generateContent", {
-    systemInstruction: { parts: [{ text: passageInstruction }] },
-    contents: [{ role: "user", parts: [{ text: passageInput(question, candidates) }] }],
+    systemInstruction: { parts: [{ text: instruction }] },
+    contents: [{ role: "user", parts: [{ text: input }] }],
     generationConfig: {
       responseMimeType: "application/json",
-      responseSchema: {
-        type: "OBJECT",
-        properties: { indices: { type: "ARRAY", maxItems: 2, items: { type: "INTEGER" } } },
-        required: ["indices"],
-      },
+      maxOutputTokens,
+      responseSchema,
     },
   }, 8_000);
-  const content = completion.candidates?.[0]?.content?.parts?.filter(({ thought }) => !thought).map(({ text }) => text).join("");
-  return selectedPassages(content, candidates);
+  return completion.candidates?.[0]?.content?.parts?.filter(({ thought }) => !thought).map(({ text }) => text).join("") ?? "";
 }
 
 function selectedPassages(content: string | null | undefined, candidates: ReturnType<typeof passages>) {

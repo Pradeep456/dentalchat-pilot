@@ -3,7 +3,7 @@
 import { Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { browserApi, errorText } from "@/lib/browser-api";
-import type { Day, OfficeHours } from "@/lib/types";
+import type { Day, LocationSuggestion, OfficeHours } from "@/lib/types";
 
 type Office = {
   id: string; name: string; address: string; phone: string | null; notification_email: string | null;
@@ -22,6 +22,9 @@ export function LocationsTab() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [suggestions, setSuggestions] = useState<LocationSuggestion[]>();
+  const [draft, setDraft] = useState<LocationSuggestion>();
+  const [detecting, setDetecting] = useState(false);
   const existing = locations?.find(({ id }) => id === editing);
 
   useEffect(() => {
@@ -33,12 +36,31 @@ export function LocationsTab() {
     return () => { active = false; };
   }, []);
 
-  function select(id?: string) {
+  function select(id?: string, suggestion?: LocationSuggestion) {
     setEditing(id);
+    setDraft(suggestion);
     setError("");
     setNotice("");
     setRevision((value) => value + 1);
   }
+
+  async function detect() {
+    setDetecting(true);
+    setError("");
+    setNotice("");
+    setSuggestions(undefined);
+    try {
+      const { locations: detected } = await browserApi<{ locations: LocationSuggestion[] }>("/api/locations/extract", "POST");
+      setSuggestions(detected);
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setDetecting(false);
+    }
+  }
+
+  const addressKey = (value: string) => value.toLowerCase().replace(/[^\p{L}\d]/gu, "");
+  const newSuggestions = suggestions?.filter(({ address }) => !locations?.some((office) => addressKey(office.address) === addressKey(address)));
 
   async function save(body: Record<string, unknown>) {
     setBusy(true);
@@ -51,6 +73,7 @@ export function LocationsTab() {
       setLocations((previous) => [...(previous ?? []).filter(({ id }) => id !== location.id).map((item) =>
         location.is_default ? { ...item, is_default: false } : item), location].sort((a, b) => a.name.localeCompare(b.name)));
       setEditing(location.id);
+      setDraft(undefined);
       setNotice(existing ? "Location updated." : "Location added.");
     } catch (failure) {
       setError(errorText(failure));
@@ -80,7 +103,7 @@ export function LocationsTab() {
     <div className="dash-grid">
       <section className="dc-card">
         <h2>Practice locations</h2>
-        <p className="dc-muted">Add each office so visitors can see its hours and send an inquiry to the right team.</p>
+        <p className="dc-muted">Confirmed offices control live open/closed status and lead routing. Review suggested details from your website before saving.</p>
         {notice && <p className="dc-alert" role="status">{notice}</p>}
         {error && <p className="dc-alert dc-error" role="alert">{error}</p>}
         {locations ? (
@@ -96,15 +119,25 @@ export function LocationsTab() {
             ))}
           </ul> : <p className="empty-state">No locations yet. Add your first office using the form.</p>
         ) : !error && <p className="dc-muted" role="status">Loading locations…</p>}
-        <button className="dc-button" type="button" disabled={busy} onClick={() => select()}><Plus size={16} aria-hidden="true" /> New location</button>
+        <div className="dc-actions">
+          <button className="dc-button" type="button" disabled={busy} onClick={() => select()}><Plus size={16} aria-hidden="true" /> New location</button>
+          <button className="dc-button" type="button" disabled={busy || detecting} onClick={detect}>{detecting ? "Detecting offices…" : "Detect from crawled site"}</button>
+        </div>
+        {newSuggestions && (newSuggestions.length ? <ul className="location-list">
+          {newSuggestions.map((suggestion) => <li key={suggestion.address}>
+            <div><strong>{suggestion.name}</strong><p>{suggestion.address}</p></div>
+            <button className="dc-button dc-small" type="button" disabled={busy} onClick={() => select(undefined, suggestion)}>Add office</button>
+          </li>)}
+        </ul> : <p className="dc-muted" role="status">No new offices found. Crawl your website first or add an office manually.</p>)}
       </section>
-      <LocationEditor key={`${existing?.id ?? "new"}:${revision}`} existing={existing} busy={busy} save={save} />
+      <LocationEditor key={`${existing?.id ?? "new"}:${revision}`} existing={existing} suggestion={draft} busy={busy} save={save} />
     </div>
   );
 }
 
-function LocationEditor({ existing, busy, save }: { existing?: Office; busy: boolean; save: (body: Record<string, unknown>) => void }) {
-  const [hours, setHours] = useState<OfficeHours>(existing?.hours ?? {});
+function LocationEditor({ existing, suggestion, busy, save }: { existing?: Office; suggestion?: LocationSuggestion; busy: boolean; save: (body: Record<string, unknown>) => void }) {
+  const initial = existing ?? suggestion;
+  const [hours, setHours] = useState<OfficeHours>(initial?.hours ?? {});
 
   function addInterval(day: Day) {
     setHours((current) => ({ ...current, [day]: [...(current[day] ?? []), { open: "09:00", close: "17:00" }] }));
@@ -127,15 +160,15 @@ function LocationEditor({ existing, busy, save }: { existing?: Office; busy: boo
 
   return (
     <section className="dc-card">
-      <h2>{existing ? `Edit ${existing.name}` : "Add a location"}</h2>
+      <h2>{existing ? `Edit ${existing.name}` : suggestion ? "Review suggested office" : "Add a location"}</h2>
       <form className="dc-form" onSubmit={submit}>
-        <label>Location name<input name="name" defaultValue={existing?.name} maxLength={120} required /></label>
-        <label>Address<input name="address" defaultValue={existing?.address} maxLength={300} required /></label>
+        <label>Location name<input name="name" defaultValue={initial?.name} maxLength={120} required /></label>
+        <label>Address<input name="address" defaultValue={initial?.address} maxLength={300} required /></label>
         <div className="paired-fields">
-          <label>Phone<input type="tel" name="phone" defaultValue={existing?.phone ?? ""} maxLength={40} /></label>
+          <label>Phone<input type="tel" name="phone" defaultValue={initial?.phone ?? ""} maxLength={40} /></label>
           <label>Notification email<input type="email" name="notification_email" maxLength={254} defaultValue={existing?.notification_email ?? ""} /></label>
         </div>
-        <label>Time zone<input name="timezone" list="location-timezones" defaultValue={existing?.timezone || "America/Chicago"} maxLength={80} required />
+        <label>Time zone<input name="timezone" list="location-timezones" defaultValue={initial?.timezone ?? (suggestion ? "" : "America/Chicago")} maxLength={80} required />
           <datalist id="location-timezones">
             {["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu", "UTC", "Europe/London"].map((tz) => <option key={tz} value={tz} />)}
           </datalist>
@@ -147,7 +180,7 @@ function LocationEditor({ existing, busy, save }: { existing?: Office; busy: boo
             const intervals = hours[day] ?? [];
             return (
               <div key={day} className="hours-day">
-                <div className="hours-label"><strong>{label}</strong>{intervals.length === 0 && <span>Closed</span>}</div>
+                <div className="hours-label"><strong>{label}</strong>{intervals.length === 0 && <span>{suggestion ? "No hours entered" : "Closed"}</span>}</div>
                 <div className="hours-intervals">
                   {intervals.map((interval, i) => (
                     <div className="hours-interval" key={i}>

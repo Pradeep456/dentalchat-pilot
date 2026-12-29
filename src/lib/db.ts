@@ -6,7 +6,7 @@ import { isSupabaseConfigured } from "@/lib/config";
 import { makeDemoData } from "@/lib/demo";
 import { cosine, LOCAL_EMBEDDING_MODEL, tfIdfScores } from "@/lib/embedding";
 import type {
-  ChatMessage, Conversation, DeliveryStatus, DocumentChunk, Lead, Location, MatchedChunk, Practice,
+  ChatMessage, Conversation, DeliveryStatus, DocumentChunk, KnowledgeDocument, Lead, Location, MatchedChunk, Practice,
 } from "@/lib/types";
 
 export type PracticeSettings = Partial<Pick<Practice, "name" | "website_url" | "notification_email" | "brand_color" | "widget_title" | "welcome_message">>;
@@ -216,10 +216,64 @@ export async function replaceDocumentChunks(practiceId: string, chunks: NewChunk
     if (!practice) throw new Error("Practice not found");
     for (const chunk of chunks) assureLocation(store, practiceId, chunk.location_id);
     store.documentChunks = [
-      ...store.documentChunks.filter((row) => row.practice_id !== practiceId),
-      ...chunks.map((row) => ({ ...row, id: randomUUID(), practice_id: practiceId, created_at: crawledAt })),
+      ...store.documentChunks.filter((row) => row.practice_id !== practiceId || row.metadata?.sourceType === "upload"),
+      ...chunks.map((row) => ({ ...row, metadata: { sourceType: "crawl" as const }, id: randomUUID(), practice_id: practiceId, created_at: crawledAt })),
     ];
     practice.last_crawled_at = crawledAt;
+  });
+}
+
+export async function addKnowledgeChunks(practiceId: string, chunks: NewChunk[], document: Omit<KnowledgeDocument, "chunksStored">) {
+  const metadata = { sourceType: "upload" as const, ...document };
+  const db = client();
+  if (db) {
+    unwrap(await db.from("document_chunks").insert(chunks.map((row) => ({ ...row, practice_id: practiceId, metadata }))));
+  } else {
+    await mutateStore((store) => {
+      if (!store.practices.some(({ id }) => id === practiceId)) throw new Error("Practice not found");
+      const created_at = new Date().toISOString();
+      for (const chunk of chunks) assureLocation(store, practiceId, chunk.location_id);
+      store.documentChunks.push(...chunks.map((row) => ({ ...row, id: randomUUID(), practice_id: practiceId, metadata, created_at })));
+    });
+  }
+  return { ...document, chunksStored: chunks.length };
+}
+
+export async function listKnowledgeDocuments(practiceId: string) {
+  const db = client();
+  const documents = new Map<string, KnowledgeDocument>();
+  const count = ({ metadata }: Pick<DocumentChunk, "metadata">) => {
+    if (metadata?.sourceType !== "upload") return;
+    const doc = documents.get(metadata.docId) ?? { docId: metadata.docId, fileName: metadata.fileName, chunksStored: 0 };
+    doc.chunksStored++;
+    documents.set(doc.docId, doc);
+  };
+  if (db) {
+    for (let offset = 0; ; offset += 500) {
+      const rows: Pick<DocumentChunk, "metadata">[] = unwrapRequired(await db.from("document_chunks")
+        .select("metadata").eq("practice_id", practiceId).eq("metadata->>sourceType", "upload").order("id").range(offset, offset + 499));
+      rows.forEach(count);
+      if (rows.length < 500) break;
+    }
+  } else {
+    (await readStore()).documentChunks.filter((row) => row.practice_id === practiceId).forEach(count);
+  }
+  return [...documents.values()].sort((a, b) => a.fileName.localeCompare(b.fileName) || a.docId.localeCompare(b.docId));
+}
+
+export async function deleteKnowledgeDocument(practiceId: string, docId: string) {
+  const db = client();
+  if (db) {
+    const { error, count } = await db.from("document_chunks").delete({ count: "exact" }).eq("practice_id", practiceId)
+      .eq("metadata->>sourceType", "upload").eq("metadata->>docId", docId);
+    if (error) throw new Error(error.message);
+    return Boolean(count);
+  }
+  return mutateStore((store) => {
+    const before = store.documentChunks.length;
+    store.documentChunks = store.documentChunks.filter((row) =>
+      row.practice_id !== practiceId || row.metadata?.sourceType !== "upload" || row.metadata.docId !== docId);
+    return store.documentChunks.length !== before;
   });
 }
 
@@ -394,10 +448,20 @@ export async function listIndexedPages(practiceId: string) {
   const db = client();
   const chunks: Pick<DocumentChunk, "source_url" | "page_title">[] = db
     ? unwrapRequired(await db.from("document_chunks").select("source_url,page_title")
-      .eq("practice_id", practiceId).limit(500))
-    : (await readStore()).documentChunks.filter((row) => row.practice_id === practiceId);
+      .eq("practice_id", practiceId).or("metadata->>sourceType.is.null,metadata->>sourceType.neq.upload").limit(500))
+    : (await readStore()).documentChunks.filter((row) => row.practice_id === practiceId && row.metadata?.sourceType !== "upload");
   const pages = [...new Map(chunks.map(({ source_url, page_title }) => [
     source_url, { source_url, page_title },
   ])).values()].sort((a, b) => a.source_url.localeCompare(b.source_url));
   return { pages, chunksStored: chunks.length };
+}
+
+export async function listCrawledPassages(practiceId: string) {
+  const db = client();
+  const chunks: Pick<DocumentChunk, "source_url" | "page_title" | "content">[] = db
+    ? unwrapRequired(await db.from("document_chunks").select("source_url,page_title,content")
+      .eq("practice_id", practiceId).or("metadata->>sourceType.is.null,metadata->>sourceType.neq.upload")
+      .order("source_url").order("id").limit(500))
+    : (await readStore()).documentChunks.filter((row) => row.practice_id === practiceId && row.metadata?.sourceType !== "upload");
+  return chunks.map(({ source_url, page_title, content }) => ({ source_url, page_title, content }));
 }
