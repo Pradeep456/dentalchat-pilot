@@ -25,6 +25,7 @@ export function LocationsTab() {
   const [suggestions, setSuggestions] = useState<LocationSuggestion[]>();
   const [draft, setDraft] = useState<LocationSuggestion>();
   const [detecting, setDetecting] = useState(false);
+  const [loadingSuggestions, setLoadingSuggestions] = useState(true);
   const existing = locations?.find(({ id }) => id === editing);
 
   useEffect(() => {
@@ -33,6 +34,10 @@ export function LocationsTab() {
       (data) => { if (active) setLocations(data.locations); },
       (failure) => { if (active) setError(errorText(failure)); },
     );
+    browserApi<{ locations: LocationSuggestion[]; cached: boolean }>("/api/locations/extract").then(
+      ({ locations, cached }) => { if (active && cached) setSuggestions(locations); },
+      (failure) => { if (active) setError(errorText(failure)); },
+    ).finally(() => { if (active) setLoadingSuggestions(false); });
     return () => { active = false; };
   }, []);
 
@@ -123,7 +128,7 @@ export function LocationsTab() {
         ) : !error && <p className="dc-muted" role="status">Loading locations…</p>}
         <div className="dc-actions">
           <button className="dc-button" type="button" disabled={busy} onClick={() => select()}><Plus size={16} aria-hidden="true" /> New location</button>
-          <button className="dc-button" type="button" disabled={busy || detecting} onClick={detect}>{detecting ? "Detecting offices…" : "Detect from crawled site"}</button>
+          <button className="dc-button" type="button" disabled={busy || detecting || loadingSuggestions} onClick={detect}>{detecting ? "Detecting offices…" : "Detect from crawled site"}</button>
         </div>
         {newSuggestions && (newSuggestions.length ? <ul className="location-list">
           {newSuggestions.map((suggestion) => <li key={suggestion.address}>

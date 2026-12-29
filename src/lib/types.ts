@@ -12,6 +12,8 @@ export interface Practice {
   widget_title: string;
   welcome_message: string;
   last_crawled_at: string | null;
+  detected_locations?: LocationSuggestion[] | null;
+  detected_locations_crawled_at?: string | null;
   created_at: string;
 }
 

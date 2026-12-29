@@ -6,7 +6,7 @@ import { isSupabaseConfigured } from "@/lib/config";
 import { makeDemoData } from "@/lib/demo";
 import { cosine, LOCAL_EMBEDDING_MODEL, tfIdfScores } from "@/lib/embedding";
 import type {
-  ChatMessage, Conversation, DeliveryStatus, DocumentChunk, KnowledgeDocument, Lead, Location, MatchedChunk, Practice,
+  ChatMessage, Conversation, DeliveryStatus, DocumentChunk, KnowledgeDocument, Lead, Location, LocationSuggestion, MatchedChunk, Practice,
 } from "@/lib/types";
 
 export type PracticeSettings = Partial<Pick<Practice, "name" | "website_url" | "notification_email" | "brand_color" | "widget_title" | "welcome_message">>;
@@ -130,6 +130,21 @@ export async function updatePractice(practiceId: string, settings: PracticeSetti
     const practice = store.practices.find((row) => row.id === practiceId);
     if (!practice) throw new Error("Practice not found");
     return Object.assign(practice, settings);
+  });
+}
+
+export async function saveDetectedLocations(practiceId: string, crawledAt: string, locations: LocationSuggestion[]) {
+  const fields = { detected_locations: locations, detected_locations_crawled_at: crawledAt };
+  const db = client();
+  if (db) {
+    return Boolean(unwrap(await db.from("practices").update(fields)
+      .eq("id", practiceId).eq("last_crawled_at", crawledAt).select("id").maybeSingle()));
+  }
+  return mutateStore((store) => {
+    const practice = store.practices.find((row) => row.id === practiceId && row.last_crawled_at === crawledAt);
+    if (!practice) return false;
+    Object.assign(practice, fields);
+    return true;
   });
 }
 

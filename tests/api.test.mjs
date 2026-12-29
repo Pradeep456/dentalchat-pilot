@@ -15,7 +15,7 @@ import { GET as indexedPages, POST as crawl } from "@/app/api/crawl/route";
 import { POST as chat, OPTIONS as chatOptions } from "@/app/api/chat/route";
 import { GET as listKnowledge, POST as addKnowledge } from "@/app/api/knowledge/route";
 import { DELETE as removeKnowledge } from "@/app/api/knowledge/[docId]/route";
-import { POST as extractOffices } from "@/app/api/locations/extract/route";
+import { GET as cachedOffices, POST as extractOffices } from "@/app/api/locations/extract/route";
 import { GET as listLeads, POST as addLead } from "@/app/api/leads/route";
 import { GET as conversations } from "@/app/api/conversations/route";
 import { GET as widget } from "@/app/api/widget/[practiceId]/config/route";
@@ -126,9 +126,10 @@ test("knowledge notes and file uploads are indexed, survive replacement, and are
   assert.doesNotMatch((await visitorChat("Do you offer sedation dentistry?")).data.reply, /We offer sedation dentistry/);
 });
 
-test("office detection reads only crawl content and returns suggestions without saving", async (t) => {
+test("office detection caches crawl suggestions, invalidates them on recrawl, and never substitutes results on provider errors", async (t) => {
   cookieJar.clear();
   assert.equal((await post(extractOffices)).response.status, 401);
+  assert.equal((await call(cachedOffices, "GET")).response.status, 401);
   const signedUp = await post(signup, {
     email: "detect@example.test", password: "Good Example password", practiceName: "Detect Dental",
     notificationEmail: "inbox@example.test",
@@ -136,34 +137,58 @@ test("office detection reads only crawl content and returns suggestions without 
   assert.equal(signedUp.response.status, 201);
   const { practice } = signedUp.data;
   await post(addKnowledge, { title: "Other office", content: "55 South Street. 818-555-0100." });
-  assert.deepEqual((await post(extractOffices)).data, { locations: [] });
-  await replaceDocumentChunks(practice.id, [{
+  const miss = { locations: [], cached: false };
+  const getCache = async () => (await call(cachedOffices, "GET")).data;
+  assert.deepEqual((await post(extractOffices)).data, miss);
+  const chunks = [{
     source_url: "https://dental.example/downtown", page_title: "Downtown | Detect Dental",
     content: "Downtown office. 34 Elm Avenue, Suite 2. (818) 555-0123. Monday–Tuesday 8 AM–5 PM. 9 AM–1 PM Saturday. America/Los_Angeles.",
     location_id: null, embedding: [], embedding_model: "unused",
-  }]);
+  }];
+  await replaceDocumentChunks(practice.id, chunks, "2026-01-01T00:00:00.000Z");
   const expected = { name: "Downtown", address: "34 Elm Avenue, Suite 2", phone: "(818) 555-0123", timezone: "America/Los_Angeles",
     hours: { mon: [{ open: "08:00", close: "17:00" }], tue: [{ open: "08:00", close: "17:00" }], sat: [{ open: "09:00", close: "13:00" }] } };
-  assert.deepEqual((await post(extractOffices)).data, { locations: [expected] });
+  assert.deepEqual((await post(extractOffices)).data, { locations: [expected], cached: false });
   assert.deepEqual((await call(listLocations, "GET")).data, { locations: [] });
   assert.equal((await post(extractOffices, undefined, { origin: "https://other.example" })).response.status, 403);
 
-  for (const provider of ["GEMINI", "OPENAI"]) {
+  for (const [index, provider] of ["GEMINI", "OPENAI"].entries()) {
     const key = `${provider}_API_KEY`;
     process.env[key] = "test-key";
+    await replaceDocumentChunks(practice.id, chunks, `2026-01-02T00:00:0${index}.000Z`);
+    let outcome = "error";
     try {
       const request = t.mock.method(globalThis, "fetch", async (url, options) => {
         const input = JSON.stringify(JSON.parse(options.body));
         assert.match(input, /34 Elm Avenue/);
         assert.doesNotMatch(input, /55 South Street/);
-        const text = JSON.stringify({ locations: [expected, expected, { name: "Missing address" }] });
+        if (outcome === "error") return new Response(null, { status: 429 });
+        const text = JSON.stringify(outcome === "invalid" ? {} :
+          { locations: outcome === "empty" ? [] : [expected, expected, { name: "Missing address" }] });
         return Response.json(provider === "GEMINI"
           ? { candidates: [{ content: { parts: [{ text }] } }] }
           : { choices: [{ message: { content: text } }] });
       });
-      assert.deepEqual((await post(extractOffices)).data, { locations: [expected] });
-      request.mock.mockImplementation(async () => new Response(null, { status: 429 }));
+      assert.deepEqual(await getCache(), miss);
+      assert.equal(request.mock.callCount(), 0);
       assert.equal((await post(extractOffices)).response.status, 502);
+      assert.deepEqual(await getCache(), miss);
+      outcome = "invalid";
+      assert.equal((await post(extractOffices)).response.status, 502);
+      assert.deepEqual(await getCache(), miss);
+      outcome = "success";
+      assert.deepEqual((await post(extractOffices)).data, { locations: [expected], cached: false });
+      assert.deepEqual((await post(extractOffices)).data, { locations: [expected], cached: true });
+      assert.deepEqual(await getCache(), { locations: [expected], cached: true });
+      assert.equal(request.mock.callCount(), 3);
+
+      await replaceDocumentChunks(practice.id, chunks, `2026-01-03T00:00:0${index}.000Z`);
+      assert.deepEqual(await getCache(), miss);
+      outcome = "empty";
+      assert.deepEqual((await post(extractOffices)).data, miss);
+      assert.deepEqual((await post(extractOffices)).data, { locations: [], cached: true });
+      assert.deepEqual(await getCache(), { locations: [], cached: true });
+      assert.equal(request.mock.callCount(), 4);
       request.mock.restore();
     } finally {
       delete process.env[key];
