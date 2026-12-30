@@ -51,7 +51,7 @@ export function parseDentalHtml(html: string, pageUrl: URL) {
   let heading = "";
   let active = "";
   let pieces: string[] = [];
-  const blocks: string[] = [];
+  const blocks: { text: string; level: number }[] = [];
   const links = new Set<string>();
   const hidden: string[] = [];
   let navigation = 0;
@@ -62,8 +62,9 @@ export function parseDentalHtml(html: string, pageUrl: URL) {
     if (text) {
       if (active === "title") { if (!title) title = text; }
       else {
-        if (!heading && /^h[1-6]$/.test(active)) heading = text;
-        blocks.push(text);
+        const level = active.startsWith("h") ? Number(active[1]) : 0;
+        if (!heading && level) heading = text;
+        blocks.push({ text, level });
       }
     }
     active = "";
@@ -128,7 +129,7 @@ export function parseDentalHtml(html: string, pageUrl: URL) {
     }
   }
   flush();
-  return { page_title: (title || heading || pageUrl.pathname).slice(0, 240), text: [...new Set(blocks)].join("\n"), links: [...links] };
+  return { page_title: (title || heading || pageUrl.pathname).slice(0, 240), hasTitle: Boolean(title), blocks, links: [...links] };
 }
 
 export function chunkText(input: string) {
@@ -152,18 +153,38 @@ function words(value: string) {
   return ` ${value.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
 }
 
-export function inferPageLocation(page: { page_title: string; text: string }, url: URL, locations: Location[]) {
-  const identify = (text: string) => {
+export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, locations: Location[]) {
+  const offices = locations.map(({ id, name, address }) => ({
+    id, terms: [name, address].map(words).filter((term) => term.trim().length >= 3),
+  }));
+  function identify(text: string) {
     const normalized = words(text);
-    return locations.filter((location) => [location.name, location.address].some((term) => {
-      const key = words(term);
-      return key.trim().length >= 3 && normalized.includes(key);
-    }));
-  };
-  const specific = identify(`${url.pathname} ${page.page_title}`);
-  if (specific.length) return specific.length === 1 ? specific[0].id : null;
-  const mentioned = identify(page.text);
-  return mentioned.length === 1 ? mentioned[0].id : null;
+    const matches = offices.filter(({ terms }) => terms.some((term) => normalized.includes(term)));
+    return matches.length === 1 ? matches[0].id : null;
+  }
+
+  const pageOffice = identify(`${url.pathname} ${page.hasTitle ? page.page_title : ""}`);
+  const headings: { level: number; office: string }[] = [];
+  const groups = new Map<string | null, Set<string>>();
+  let remaining = 16_000;
+  let truncated = false;
+  for (const { text, level } of page.blocks) {
+    // A named heading scopes its section, but a mention in a paragraph scopes only that block.
+    while (level && headings.length && headings.at(-1)!.level >= level) headings.pop();
+    const office = pageOffice ?? identify(text) ?? headings.at(-1)?.office ?? null;
+    if (level && office) headings.push({ level, office });
+    const group = groups.get(office) ?? new Set<string>();
+    if (group.has(text)) continue;
+    if (remaining <= 0) { truncated = true; break; }
+    group.add(text.slice(0, remaining));
+    groups.set(office, group);
+    if (text.length > remaining) { truncated = true; break; }
+    remaining -= text.length + 1;
+  }
+  // Split before overlapping chunks are generated so office-only details never bleed into shared chunks.
+  const chunks = [...groups].flatMap(([location_id, blocks]) =>
+    chunkText([...blocks].join("\n")).map((content) => ({ location_id, content })));
+  return { chunks, truncated };
 }
 
 export async function crawlPractice(practice: Practice, locations: Location[]) {
@@ -175,14 +196,18 @@ export async function crawlPractice(practice: Practice, locations: Location[]) {
   const deadline = Date.now() + 23_000;
   const home = await fetchCrawlPage(start, deadline);
   const isDemo = isOwnDemoUrl(home.url);
-  const pages = new Map<string, ReturnType<typeof parseDentalHtml>>();
+  const pages = new Map<string, string>();
+  const documentChunks: { source_url: string; page_title: string; location_id: string | null; content: string }[] = [];
   const warnings: string[] = [];
   const pending = new Set<string>();
   const attempted = new Set([start.href, home.url.href]);
   const visit = (url: URL, html: string) => {
     const page = parseDentalHtml(html, url);
-    pages.set(url.href, page);
-    if (!page.text) warnings.push(`${url.pathname}: no readable text found.`);
+    pages.set(url.href, page.page_title);
+    const { chunks, truncated } = chunkPage(page, url, locations);
+    if (!chunks.length) warnings.push(`${url.pathname}: no readable text found.`);
+    if (truncated) warnings.push(`${url.pathname}: only the first 16,000 characters were indexed.`);
+    for (const chunk of chunks) documentChunks.push({ source_url: url.href, page_title: page.page_title, ...chunk });
     for (const link of page.links) {
       if (attempted.has(link)) continue;
       if (isDemo && !isOwnDemoUrl(new URL(link))) continue;
@@ -205,13 +230,6 @@ export async function crawlPractice(practice: Practice, locations: Location[]) {
     }
   }
   if (Date.now() >= deadline && pending.size) warnings.push("The crawl reached its time limit.");
-  const documentChunks = [...pages.entries()].flatMap(([source_url, page]) => {
-    const location_id = inferPageLocation(page, new URL(source_url), locations);
-    if (page.text.length > 16_000) warnings.push(`${new URL(source_url).pathname}: only the first 16,000 characters were indexed.`);
-    return chunkText(page.text.slice(0, 16_000)).map((content) => ({
-      source_url, page_title: page.page_title, location_id, content,
-    }));
-  });
   if (!documentChunks.length) throw new CrawlError("No readable website content was found. Existing knowledge was not changed.");
   const { model, embeddings } = await createEmbeddings(
     documentChunks.map(({ page_title, content }) => `${page_title}\n${content}`),
@@ -223,7 +241,7 @@ export async function crawlPractice(practice: Practice, locations: Location[]) {
   return {
     pagesCrawled: pages.size,
     chunksStored: documentChunks.length,
-    sampleTitles: [...new Set([...pages.values()].map(({ page_title }) => page_title))].slice(0, 6),
+    sampleTitles: [...new Set(pages.values())].slice(0, 6),
     warnings,
   };
 }

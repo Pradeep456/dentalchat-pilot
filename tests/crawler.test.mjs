@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
 import { fetchCrawlPage, isPublicAddress } from "@/lib/crawl-network";
-import { chunkText, inferPageLocation, parseDentalHtml } from "@/lib/crawler";
+import { chunkPage, chunkText, parseDentalHtml } from "@/lib/crawler";
 
 test("parser extracts usable text and only same-origin page links", () => {
   const url = new URL("https://dental.example/about");
@@ -18,10 +18,14 @@ test("parser extracts usable text and only same-origin page links", () => {
     <a href="//other.example/services">other site</a><a href="/form.pdf">PDF</a><a href="#contact">in-page</a>
   `, url);
   assert.equal(result.page_title, "Care & Comfort");
-  assert.equal(result.text, "Meet the team!\nCleanings every day — call today.\nNew patients");
+  assert.deepEqual(result.blocks, [
+    { text: "Meet the team!", level: 1 },
+    { text: "Cleanings every day — call today.", level: 0 },
+    { text: "New patients", level: 0 },
+  ]);
   assert.deepEqual(result.links, ["https://dental.example/services"]);
   assert.equal(parseDentalHtml("<h2>Dental care</h2><script>ignored", url).page_title, "Dental care");
-  assert.deepEqual(parseDentalHtml("", url), { page_title: "/about", text: "", links: [] });
+  assert.deepEqual(parseDentalHtml("", url), { page_title: "/about", hasTitle: false, blocks: [], links: [] });
 });
 
 test("chunking keeps typical chunks in bounds, overlaps, and handles empty or unbroken text", () => {
@@ -37,14 +41,48 @@ test("chunking keeps typical chunks in bounds, overlaps, and handles empty or un
   assert.deepEqual(chunkText("x".repeat(900)).map((chunk) => chunk.length), [820, 180]);
 });
 
-test("location inference favors explicit pages and leaves ambiguous pages unscoped", () => {
-  const locations = [
+function indexPage(html, path = "/services") {
+  const url = new URL(path, "https://dental.example");
+  return chunkPage(parseDentalHtml(html, url), url, [
     { id: "a", name: "Downtown", address: "120 Main Street" },
     { id: "b", name: "Westside", address: "45 West Park Avenue" },
-  ];
-  assert.equal(inferPageLocation({ page_title: "Contact", text: "We're located at 120 Main Street." }, new URL("https://dental.example/contact"), locations), "a");
-  assert.equal(inferPageLocation({ page_title: "Westside office", text: "Visit Downtown or Westside." }, new URL("https://dental.example/office"), locations), "b");
-  assert.equal(inferPageLocation({ page_title: "Locations", text: "Downtown and Westside offices." }, new URL("https://dental.example/locations"), locations), null);
+  ]);
+}
+
+test("location inference favors explicit pages and leaves ambiguous blocks unscoped", () => {
+  assert.equal(indexPage("<title>Contact</title><p>We're located at 120 Main Street.</p>").chunks[0].location_id, "a");
+  assert.equal(indexPage("<title>Westside office</title><p>Visit Downtown or Westside.</p>").chunks[0].location_id, "b");
+  assert.equal(indexPage("<p>Visit either office.</p>", "/locations/westside").chunks[0].location_id, "b");
+  assert.equal(indexPage("<title>Locations</title><p>Downtown and Westside offices.</p>").chunks[0].location_id, null);
+});
+
+test("office sections stay separate from shared services, including nested headings and overlapping chunks", () => {
+  const { chunks, truncated } = indexPage(`
+    <title>Dental services</title><p>${"General dentistry. ".repeat(50)}</p>
+    <p>Same-day appointments may be available at Downtown.</p>
+    <h2>Westside</h2><h3>Special offers</h3><p>Saturday discounts.</p>
+    <h2>Downtown</h2><h3>Special offers</h3><p>Monday discounts.</p>
+    <h2>Preventive care</h2><p>We offer routine cleanings.</p>`);
+  const content = (id) => chunks.filter(({ location_id }) => location_id === id).map((chunk) => chunk.content).join(" ");
+  assert.equal(truncated, false);
+  assert.match(content(null), /General dentistry.*routine cleanings/);
+  assert.doesNotMatch(content(null), /Same-day|discounts|Westside|Downtown/);
+  assert.equal(content("a"), "Same-day appointments may be available at Downtown. Downtown Special offers Monday discounts.");
+  assert.equal(content("b"), "Westside Special offers Saturday discounts.");
+});
+
+test("office groups share one character budget per page", () => {
+  const { chunks, truncated } = indexPage(`<p>${"x".repeat(15_999)}</p><p>Downtown extra information.</p>`);
+  assert.equal(truncated, true);
+  assert.ok(chunks.every(({ location_id }) => location_id === null));
+});
+
+test("a fallback page title from the first heading does not claim the next office's details", () => {
+  const { chunks } = indexPage("<h2>Downtown</h2><p>Morning visits.</p><h2>Westside</h2><p>Evening visits.</p>");
+  assert.deepEqual(chunks, [
+    { location_id: "a", content: "Downtown Morning visits." },
+    { location_id: "b", content: "Westside Evening visits." },
+  ]);
 });
 
 test("non-public addresses, unusual port numbers, and local paths outside the demo are rejected", async () => {
