@@ -163,12 +163,11 @@ export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, lo
   }));
   function identify(text: string) {
     const normalized = words(text);
-    const matches = offices.filter(({ terms }) => terms.some((term) => normalized.includes(term)));
-    return matches.length === 1 ? matches[0].id : null;
+    return offices.filter(({ terms }) => terms.some((term) => normalized.includes(term))).map(({ id }) => id);
   }
 
-  const pageOffice = identify(`${url.pathname} ${page.hasTitle ? page.page_title : ""}`);
-  let headings: { level: number; office: string }[] = [];
+  const pageOffices = identify(`${url.pathname} ${page.hasTitle ? page.page_title : ""}`);
+  let headings: { level: number; scope: string[] }[] = [];
   const sections: (typeof headings)[] = [];
   const groups = new Map<string | null, Set<string>>();
   let remaining = 16_000;
@@ -182,13 +181,18 @@ export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, lo
     const { text, level } = block;
     // A named heading scopes its section, but a mention in a paragraph scopes only that block.
     while (level && headings.length && headings.at(-1)!.level >= level) headings.pop();
-    const office = pageOffice ?? identify(text) ?? headings.at(-1)?.office ?? null;
-    if (level && office) headings.push({ level, office });
-    const group = groups.get(office) ?? new Set<string>();
-    if (group.has(text)) continue;
+    const mentioned = pageOffices.length === 1 ? pageOffices : identify(text);
+    const scope = mentioned.length ? mentioned : headings.at(-1)?.scope ?? [];
+    if (level && scope.length) headings.push({ level, scope });
+    const shared = !scope.length || (scope.length > 1 && scope.length === offices.length);
+    const targets = (shared ? [null] : scope).filter((id) => !groups.get(id)?.has(text));
+    if (!targets.length) continue;
     if (remaining <= 0) { truncated = true; break; }
-    group.add(text.slice(0, remaining));
-    groups.set(office, group);
+    for (const id of targets) {
+      const group = groups.get(id) ?? new Set<string>();
+      group.add(text.slice(0, remaining));
+      groups.set(id, group);
+    }
     if (text.length > remaining) { truncated = true; break; }
     remaining -= text.length + 1;
   }

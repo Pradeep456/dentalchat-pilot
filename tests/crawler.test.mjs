@@ -91,6 +91,20 @@ test("closing an office section restores the parent scope even without another h
   ]);
 });
 
+test("explicit multi-office services override a single heading for just that paragraph", () => {
+  const html = `<h2>Downtown</h2><p>Downtown and Westside offer cleanings.</p><p>Morning visits.</p>`;
+  assert.deepEqual(indexPage(html).chunks, [
+    { location_id: "a", content: "Downtown Morning visits." },
+    { location_id: null, content: "Downtown and Westside offer cleanings." },
+  ]);
+  const url = new URL("https://dental.example/services");
+  const locations = ["Downtown", "Westside", "Northside"].map((name) => ({ name, id: name, address: "" }));
+  assert.deepEqual(chunkPage(parseDentalHtml(html, url), url, locations).chunks, [
+    { location_id: "Downtown", content: "Downtown Downtown and Westside offer cleanings. Morning visits." },
+    { location_id: "Westside", content: "Downtown and Westside offer cleanings." },
+  ]);
+});
+
 test("a fallback page title from the first heading does not claim the next office's details", () => {
   const { chunks } = indexPage("<h2>Downtown</h2><p>Morning visits.</p><h2>Westside</h2><p>Evening visits.</p>");
   assert.deepEqual(chunks, [
