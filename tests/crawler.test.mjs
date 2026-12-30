@@ -194,6 +194,21 @@ test("restrictions preserve lists and punctuation in registered office names on 
   }
 });
 
+test("a referral in another sentence does not widen an office restriction", () => {
+  const url = new URL("https://dental.example/services");
+  const offices = ["Downtown", "Westside", "St. Paul"].map((name) => ({ id: name, name, address: "" }));
+  for (const [description, expected] of [
+    ["Only at Downtown. Westside can refer you.", "Downtown"],
+    ["Only at St. Paul. Westside can refer you.", "St. Paul"],
+    ["Call Westside. Downtown only.", "Downtown"],
+  ]) {
+    const html = `<h2>Implants</h2><p>${description}</p><p>Friday visits.</p>`;
+    assert.deepEqual(chunkPage(parseDentalHtml(html, url), url, offices).chunks, [
+      { location_id: expected, content: `Implants ${description} Friday visits.` },
+    ]);
+  }
+});
+
 test("a fallback page title from the first heading does not claim the next office's details", () => {
   const { chunks } = indexPage("<h2>Downtown</h2><p>Morning visits.</p><h2>Westside</h2><p>Evening visits.</p>");
   assert.deepEqual(chunks, [

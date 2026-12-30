@@ -162,11 +162,18 @@ function words(value: string) {
   return ` ${value.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
 }
 
+function listWords(value: string) {
+  // A stop can occur inside a registered name like St. Paul, but cannot join two offices.
+  const tokens = value.toLowerCase().normalize("NFKC").match(/[\p{L}\p{N}]+|[.!?;:—]/gu);
+  return ` ${tokens?.join(" ") ?? ""} `;
+}
+
 export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, locations: Location[]) {
   const offices = locations.map(({ id, name, address }) => ({
-    id, terms: [name, address].map(words).filter((term) => term.trim().length >= 3),
+    id, terms: [name, address].filter((term) => words(term).trim().length >= 3)
+      .flatMap((term) => [words(term), listWords(term)]),
   }));
-  const officeTerms = offices.flatMap(({ terms }) => terms).sort((a, b) => b.length - a.length);
+  const officeTerms = [...new Set(offices.flatMap(({ terms }) => terms))].sort((a, b) => b.length - a.length);
   function identify(text: string) {
     const normalized = words(text);
     return offices.filter(({ terms }) => terms.some((term) => normalized.includes(term))).map(({ id }) => id);
@@ -176,8 +183,7 @@ export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, lo
     const prefix = exclusiveAvailability.exec(subject);
     const marker = prefix ?? /\s+(?:only|exclusively)[.!]?$/i.exec(subject);
     if (!marker) return [];
-    // Read the adjacent list of known names in either direction, not a punctuation-delimited phrase.
-    const list = words(prefix ? subject.slice(marker.index + marker[0].length) : subject.slice(0, marker.index));
+    const list = listWords(prefix ? subject.slice(marker.index + marker[0].length) : subject.slice(0, marker.index));
     let length = 0;
     const adjacent = (term: string) => prefix ? list.startsWith(term, length) : list.endsWith(term, list.length - length);
     while (length < list.length - 1) {
@@ -192,7 +198,7 @@ export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, lo
   let headings: { level: number; scope: string[] }[] = [];
   const sections: (typeof headings)[] = [];
   const groups = new Map<string | null, Set<string>>();
-  let label: { text: string; usedBy: Set<string | null> } | undefined;
+  let label: { text: string; level: number; usedBy: Set<string | null> } | undefined;
   let remaining = 16_000;
   let truncated = false;
   for (let index = 0; index < page.blocks.length; index++) {
@@ -208,22 +214,22 @@ export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, lo
     // A named heading scopes its section, but a mention in a paragraph scopes only that block.
     while (level && headings.length && headings.at(-1)!.level >= level) headings.pop();
     const inherited = headings.at(-1)?.scope ?? [];
+    // The restriction governs both the service description and its follow-up details.
+    const firstDescription = label?.usedBy.size === 0;
+    const restricted = firstDescription ? restrictedOffices(text) : [];
+    if (label && restricted.length) headings.push({ level: label.level, scope: restricted });
     // Comparison objects are not the offices offering the service. Keep the original quote intact.
     const subject = !level && inherited.length ? text.replace(comparisonClause, " ") : text;
     const mentioned = pageOffices.length === 1 ? pageOffices : identify(subject);
-    const scope = mentioned.length ? mentioned : inherited;
+    const scope = restricted.length ? restricted : mentioned.length ? mentioned : inherited;
     if (level && mentioned.length) headings.push({ level, scope });
     // Index the service label once per scope that actually has a description.
     const next = page.blocks[index + 1];
     if (level && !mentioned.length && next && "text" in next && !next.level) {
-      // An explicit availability restriction also applies to follow-up details under this heading.
-      const restricted = restrictedOffices(next.text);
-      if (restricted.length) headings.push({ level, scope: restricted });
-      label = { text, usedBy: new Set() };
+      label = { text, level, usedBy: new Set() };
       continue;
     }
     const shared = !scope.length || (scope.length > 1 && scope.length === offices.length);
-    const firstDescription = label?.usedBy.size === 0;
     const content = label && firstDescription ? `${label.text} ${text}` : text;
     let added = false;
     for (const id of shared ? [null] : scope) {
