@@ -12,6 +12,7 @@ const keyPaths = /\/(services?|about(?:-us)?|locations?|contact(?:-us)?|insuranc
 const comparisonClause = /\b(?:unlike|in contrast (?:to|with)|compared (?:to|with)|as opposed to)\s+.*?(?=[,;:.!?—]|\s–\s|$)/giu;
 const exclusiveAvailability = /\b(?:(?:only|solely|exclusively)(?:\s+\w+){0,3}?\s+(?:at|in|from)|(?:exclusive|limited)\s+to)\s+/i;
 const officeListWords = ["and", "or", "our", "the", "office", "offices", "location", "locations"].map(words);
+const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
 const namedEntities: Record<string, string> = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
   ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", bull: "•", copy: "©",
@@ -162,17 +163,25 @@ function words(value: string) {
   return ` ${value.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
 }
 
-function listWords(value: string) {
-  // Ignore abbreviation dots at the end of a list item, not sentence breaks between names.
-  const normalized = value.toLowerCase().normalize("NFKC").trim().replace(/\.(?=\s*,|$)/gu, "");
-  const tokens = normalized.match(/[\p{L}\p{N}]+|[.!?:—]/gu);
-  return ` ${tokens?.join(" ") ?? ""} `;
+function listStops(part: string, listLength: number, forward: boolean) {
+  // Track breaks between names in normalized coordinates. A single known name may span a break.
+  const stops = new Map<number, "clause" | "sentence">();
+  let offset = forward ? 0 : listLength - 1;
+  for (const { segment } of sentences.segment(part)) {
+    for (const clause of segment.split(/\.(?!\s*,)|[:—]|\s–\s/u)) {
+      const text = words(clause).trim();
+      if (!text) continue;
+      offset += (forward ? 1 : -1) * (text.length + 1);
+      stops.set(offset, "clause");
+    }
+    stops.set(offset, "sentence");
+  }
+  return stops;
 }
 
 export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, locations: Location[]) {
   const offices = locations.map(({ id, name, address }) => ({
-    id, terms: [name, address].filter((term) => words(term).trim().length >= 3)
-      .flatMap((term) => [words(term), listWords(term)]),
+    id, terms: [name, address].map(words).filter((term) => term.trim().length >= 3),
   }));
   const officeTerms = [...new Set(offices.flatMap(({ terms }) => terms))].sort((a, b) => b.length - a.length);
   function identify(text: string) {
@@ -188,7 +197,8 @@ export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, lo
     if (!prefix) parts.reverse();
     const matched = new Set<string>();
     for (const part of parts) {
-      const list = listWords(part);
+      const list = words(part);
+      const stops = listStops(part, list.length, Boolean(prefix));
       const names: string[] = [];
       let length = 0;
       const adjacent = (term: string) => prefix ? list.startsWith(term, length) : list.endsWith(term, list.length - length);
@@ -198,10 +208,11 @@ export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, lo
         const term = name ?? officeListWords.find(adjacent);
         if (!term) break;
         length += term.length - 1;
+        if (stops.has(length)) break;
       }
       // After a semicolon accept another list entry, not a new clause like “Westside can refer you”.
       const complete = length === list.length - 1;
-      if (!names.length || (matched.size && !complete && ![" . ", " ! ", " ? "].some(adjacent))) break;
+      if (!names.length || (matched.size && !complete && stops.get(length) !== "sentence")) break;
       for (const name of names) matched.add(name);
       if (!complete) break;
     }
