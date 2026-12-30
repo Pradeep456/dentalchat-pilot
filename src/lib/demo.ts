@@ -11,7 +11,7 @@ const westsideId = "bc39fc60-37c6-492f-9f01-2feb011a0004";
 
 export const demoPages: [string, string, string, string?][] = [
   ["/", "Welcome to BrightSmile", "BrightSmile Dental Group is accepting new patients at its Downtown and Westside offices."],
-  ["/services", "Dental services", "We provide preventive dental care and offer services such as cleanings, exams, digital X-rays, fillings, crowns, and professional teeth whitening. We offer dental implants and Invisalign clear aligner consultations. We treat dental emergencies; please call the office to check availability."],
+  ["/services", "Dental services", "We provide preventive dental care and offer services such as routine dental cleanings, exams, digital X-rays, fillings, crowns, and professional teeth whitening. We offer dental implants and Invisalign clear aligner consultations. We offer emergency dental care; please call the office to check availability and ask which urgent concerns we treat."],
   ["/about", "First visit", "We are taking new patients at both offices. New patients should bring a photo ID, dental insurance card, and a list of current medications to their first appointment. The BrightSmile team provides preventive and restorative dentistry and explains treatment options before you decide on care."],
   ["/insurance", "Dental insurance", "BrightSmile accepts Delta Dental, Cigna Dental, and Aetna dental PPO plans. The office can verify your dental coverage before your appointment."],
   ["/contact", "Contact BrightSmile", "If you want to book an appointment, leave a request for the scheduling team to confirm availability. To schedule a cleaning or exam, call Downtown at 312-555-0130 or Westside at 312-555-0145."],

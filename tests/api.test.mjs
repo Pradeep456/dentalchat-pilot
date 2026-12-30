@@ -482,6 +482,11 @@ test("hosted BrightSmile chat is stateless and cannot read or write practice dat
   const services = await ask("What services do you provide?");
   assert.match(services.data.reply, /cleanings, exams/);
   assert.match(services.data.sources[0].url, /\/demo-site\/services$/);
+  for (const service of ["routine dental cleanings", "emergency dental care"]) {
+    const { data } = await ask(`Do you offer ${service}?`);
+    assert.ok(data.reply.includes(service));
+    assert.match(data.sources[0].url, /\/demo-site\/services$/);
+  }
   assert.match((await ask("Do you accept Medicaid?")).data.reply, /couldn’t find/);
   assert.match((await ask("How much do veneers cost?")).data.reply, /couldn’t find/);
   assert.equal((await ask("Hello", { conversationId: DEMO_PRACTICE_ID })).response.status, 404);
