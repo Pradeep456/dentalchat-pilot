@@ -9,7 +9,7 @@ const sectionTags = new Set(["section", "article", "aside", "main"]);
 const hiddenTags = new Set(["noscript", "svg", "template"]);
 const rawTags = new Set(["script", "style"]);
 const keyPaths = /\/(services?|about(?:-us)?|locations?|contact(?:-us)?|insurance|hours|new[-_]patients?|team|faq)(?:[/-]|$)/i;
-const comparisonClause = /\b(?:unlike|in contrast (?:to|with)|compared (?:to|with)|as opposed to)\s+[^,;:.!?]+/giu;
+const comparisonClause = /\b(?:unlike|in contrast (?:to|with)|compared (?:to|with)|as opposed to)\s+[^,;:.!?—–]+/giu;
 const namedEntities: Record<string, string> = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
   ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", bull: "•", copy: "©",

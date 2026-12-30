@@ -123,10 +123,12 @@ test("comparing offices does not make them providers of the service", () => {
   const locations = ["Downtown", "Westside", "Northside"].map((name) => ({ name, id: name, address: "" }));
   const html = `<h2>Downtown</h2>
     <p>Unlike Westside and Northside, we offer sedation dentistry.</p>
-    <p>Westside offers whitening, unlike Northside.</p>`;
+    <p>Westside offers whitening, unlike Northside.</p>
+    <p>Unlike Westside — Northside offers clear aligners.</p>`;
   assert.deepEqual(chunkPage(parseDentalHtml(html, url), url, locations).chunks, [
     { location_id: "Downtown", content: "Downtown Unlike Westside and Northside, we offer sedation dentistry." },
     { location_id: "Westside", content: "Westside offers whitening, unlike Northside." },
+    { location_id: "Northside", content: "Unlike Westside — Northside offers clear aligners." },
   ]);
 });
 
