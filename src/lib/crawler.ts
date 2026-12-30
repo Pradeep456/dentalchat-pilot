@@ -184,14 +184,17 @@ export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, lo
     const marker = prefix ?? /\s+(?:only|exclusively)[.!]?$/i.exec(subject);
     if (!marker) return [];
     const list = listWords(prefix ? subject.slice(marker.index + marker[0].length) : subject.slice(0, marker.index));
+    const matched = new Set<string>();
     let length = 0;
     const adjacent = (term: string) => prefix ? list.startsWith(term, length) : list.endsWith(term, list.length - length);
     while (length < list.length - 1) {
-      const term = officeTerms.find(adjacent) ?? officeListWords.find(adjacent);
+      const name = officeTerms.find(adjacent);
+      if (name) matched.add(name);
+      const term = name ?? officeListWords.find(adjacent);
       if (!term) break;
       length += term.length - 1;
     }
-    return identify(prefix ? list.slice(0, length) : list.slice(list.length - length));
+    return offices.filter(({ terms }) => terms.some((term) => matched.has(term))).map(({ id }) => id);
   }
 
   const pageOffices = identify(`${url.pathname} ${page.hasTitle ? page.page_title : ""}`);

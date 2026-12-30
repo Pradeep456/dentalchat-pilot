@@ -209,6 +209,22 @@ test("a referral in another sentence does not widen an office restriction", () =
   }
 });
 
+test("an office name contained in a longer restricted name must be listed separately", () => {
+  const url = new URL("https://dental.example/services");
+  const offices = ["North", "Hills", "North Hills"].map((name) => ({ id: name, name, address: "" }));
+  for (const [description, expected] of [
+    ["North Hills only.", ["North Hills"]],
+    ["Only at North Hills.", ["North Hills"]],
+    ["Only at North Hills and North.", ["North", "North Hills"]],
+  ]) {
+    const html = `<h2>Implants</h2><p>${description}</p><p>Friday visits.</p>`;
+    const { chunks } = chunkPage(parseDentalHtml(html, url), url, offices);
+    assert.deepEqual(chunks, expected.map((location_id) => ({
+      location_id, content: `Implants ${description} Friday visits.`,
+    })));
+  }
+});
+
 test("a fallback page title from the first heading does not claim the next office's details", () => {
   const { chunks } = indexPage("<h2>Downtown</h2><p>Morning visits.</p><h2>Westside</h2><p>Evening visits.</p>");
   assert.deepEqual(chunks, [
