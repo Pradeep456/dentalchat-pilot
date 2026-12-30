@@ -1,14 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { browserApi, errorText } from "@/lib/browser-api";
 import { Wordmark } from "./wordmark";
 
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
-  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState(false);
@@ -27,8 +25,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         setBusy(false);
         return;
       }
-      router.replace("/dashboard");
-      router.refresh();
+      window.location.replace("/dashboard");
     } catch (failed) {
       setError(errorText(failed));
       setBusy(false);

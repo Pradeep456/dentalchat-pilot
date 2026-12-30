@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { BookOpen, Code2, Inbox, LogOut, MapPin, MessagesSquare } from "lucide-react";
 import { Wordmark } from "@/components/wordmark";
@@ -20,7 +19,6 @@ const tabs = [
 ] as const;
 
 export function Dashboard({ initialPractice }: { initialPractice: Practice }) {
-  const router = useRouter();
   const [practice, setPractice] = useState(initialPractice);
   const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("setup");
   const [logoutError, setLogoutError] = useState("");
@@ -31,8 +29,8 @@ export function Dashboard({ initialPractice }: { initialPractice: Practice }) {
     setLogoutError("");
     try {
       await browserApi("/api/auth/logout", "POST");
-      router.replace("/login");
-      router.refresh();
+      // A client-side transition preserves the previous practice's dashboard state.
+      window.location.replace("/login");
     } catch (error) {
       setLogoutError(errorText(error));
       setLoggingOut(false);
