@@ -132,6 +132,16 @@ test("comparing offices does not make them providers of the service", () => {
   ]);
 });
 
+test("an en dash within a comparison range is not a clause separator", () => {
+  const { chunks } = indexPage(`<h2>Downtown</h2>
+    <p>Unlike our Monday–Friday office in Westside, we offer evening visits.</p>
+    <p>Unlike Downtown – Westside offers whitening.</p>`);
+  assert.deepEqual(chunks, [
+    { location_id: "a", content: "Downtown Unlike our Monday–Friday office in Westside, we offer evening visits." },
+    { location_id: "b", content: "Unlike Downtown – Westside offers whitening." },
+  ]);
+});
+
 test("service names stay with their office restrictions, not the next shared service", () => {
   const { chunks } = indexPage(`
     <h2>Dental implants</h2><p>Available only at Downtown.</p><p>We offer consultations on Fridays.</p>
