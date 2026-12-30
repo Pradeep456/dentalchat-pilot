@@ -274,7 +274,7 @@ test("crawl, chat, and lead APIs work end to end with location scope, closed hou
   const fetched = [];
   const sites = {
     "/demo-site": '<title>Example Dental</title><p>Welcome to our dental offices.</p><nav><a href="/demo-site/archive">Archive</a><a href="/demo-site/services">Services</a><a href="/demo-site/locations/westside">Westside</a><a href="/private">Not crawlable</a><a href="/demo-site/redirect">Bad redirect</a></nav>',
-    "/demo-site/archive": "<h2>Dental implants</h2><p>We offer these only at Eastside.</p><h2>Other services</h2><p>We offer fillings.</p>",
+    "/demo-site/archive": "<h2>Dental implants</h2><p>We offer these only at Eastside.</p><p>We offer consultations on Fridays.</p><h2>Other services</h2><p>We offer fillings.</p>",
     "/demo-site/services": "<title>Dental services</title><p>We offer dental cleanings and crowns.</p><p>Eastside offers orthodontic consultations.</p>",
     "/demo-site/locations/westside": "<title>Westside office</title><p>The Westside office offers Saturday appointments.</p>",
   };

@@ -134,22 +134,22 @@ test("comparing offices does not make them providers of the service", () => {
 
 test("service names stay with their office restrictions, not the next shared service", () => {
   const { chunks } = indexPage(`
-    <h2>Dental implants</h2><p>Available only at Downtown.</p>
+    <h2>Dental implants</h2><p>Available only at Downtown.</p><p>We offer consultations on Fridays.</p>
     <h2>Veneers</h2><p>Available only at Downtown.</p>
     <h2>Cleanings</h2><p>We offer preventive care.</p>`);
   assert.deepEqual(chunks, [
-    { location_id: "a", content: "Dental implants Available only at Downtown. Veneers Available only at Downtown." },
+    { location_id: "a", content: "Dental implants Available only at Downtown. We offer consultations on Fridays. Veneers Available only at Downtown." },
     { location_id: null, content: "Cleanings We offer preventive care." },
   ]);
 });
 
 test("one office note does not take a service label away from the shared description", () => {
   const { chunks } = indexPage(`
-    <h2>Dental implants</h2><p>Downtown has evening appointments.</p>
+    <h2>Dental implants</h2><p>Downtown has evening appointments only on Fridays.</p>
     <p>We offer this service at every office.</p><p>Call for details.</p>
     <h2>Veneers</h2><p>Exclusive to Westside.</p>`);
   assert.deepEqual(chunks, [
-    { location_id: "a", content: "Dental implants Downtown has evening appointments." },
+    { location_id: "a", content: "Dental implants Downtown has evening appointments only on Fridays." },
     { location_id: null, content: "Dental implants We offer this service at every office. Call for details." },
     { location_id: "b", content: "Veneers Exclusive to Westside." },
   ]);

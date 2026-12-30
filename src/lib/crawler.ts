@@ -10,6 +10,7 @@ const hiddenTags = new Set(["noscript", "svg", "template"]);
 const rawTags = new Set(["script", "style"]);
 const keyPaths = /\/(services?|about(?:-us)?|locations?|contact(?:-us)?|insurance|hours|new[-_]patients?|team|faq)(?:[/-]|$)/i;
 const comparisonClause = /\b(?:unlike|in contrast (?:to|with)|compared (?:to|with)|as opposed to)\s+[^,;:.!?—–]+/giu;
+const exclusiveAvailability = /\b(?:(?:only|solely|exclusively)(?:\s+\w+){0,3}\s+(?:at|in|from)|(?:exclusive|limited)\s+to)\b|\b(?:only|exclusively)[.!]?$/i;
 const namedEntities: Record<string, string> = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
   ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", bull: "•", copy: "©",
@@ -197,6 +198,11 @@ export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, lo
     // Index the service label once per scope that actually has a description.
     const next = page.blocks[index + 1];
     if (level && !mentioned.length && next && "text" in next && !next.level) {
+      // An explicit availability restriction also applies to follow-up details under this heading.
+      if (exclusiveAvailability.test(next.text)) {
+        const restricted = identify(next.text);
+        if (restricted.length) headings.push({ level, scope: restricted });
+      }
       label = { text, usedBy: new Set() };
       continue;
     }
