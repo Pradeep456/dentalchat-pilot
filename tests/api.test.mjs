@@ -470,6 +470,12 @@ test("hosted BrightSmile chat is stateless and cannot read or write practice dat
   const west = await ask("What are your hours?", { locationId: config.locations[1].id });
   assert.match(west.data.reply, /Sat: 9:00 AM–1:00 PM/);
   assert.equal(west.data.selectedLocationId, config.locations[1].id);
+  const downtown = await ask("What are Downtown’s hours?", { locationId: west.data.selectedLocationId });
+  assert.equal(downtown.data.selectedLocationId, config.locations[0].id);
+  assert.match(downtown.data.reply, /Sat: Closed/);
+  const westAgain = await ask("When is Westside open?", { locationId: downtown.data.selectedLocationId });
+  assert.equal(westAgain.data.selectedLocationId, config.locations[1].id);
+  assert.match(westAgain.data.reply, /Sat: 9:00 AM–1:00 PM/);
   assert.match((await ask("Can I book a Saturday cleaning?", { locationId: config.locations[0].id })).data.reply, /closed on weekends/);
   assert.match((await ask("Can I book a Saturday cleaning?", { locationId: config.locations[1].id })).data.reply, /wait for the team to confirm/);
   assert.match((await ask("Are you taking new patients?")).data.reply, /taking new patients/);

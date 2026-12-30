@@ -26,7 +26,10 @@ export const POST = api(async (request) => {
   if (locationId && !locations.some(({ id }) => id === locationId)) throw new ApiError(404, "Location not found.");
 
   const answer = await answerPracticeQuestion({
-    practiceId, question, locations, locationId, previousLocationId: conversation?.location_id, demoChunks: demo?.documentChunks,
+    practiceId, question, locations, demoChunks: demo?.documentChunks,
+    // The stateless demo carries its prior office in the picker, not a conversation.
+    locationId: demo ? null : locationId,
+    previousLocationId: demo ? locationId : conversation?.location_id,
   });
   const timestamp = new Date().toISOString();
   const messages: ChatMessage[] = [
