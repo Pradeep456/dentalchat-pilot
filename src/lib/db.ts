@@ -27,7 +27,11 @@ interface LocalAccount {
   password_hash: string;
 }
 
-type LocalStore = ReturnType<typeof makeDemoData> & { accounts: LocalAccount[] };
+type DemoRequest = { practice_name: string; work_email: string };
+type LocalStore = ReturnType<typeof makeDemoData> & {
+  accounts: LocalAccount[];
+  practiceDemoRequests?: (DemoRequest & { id: string; created_at: string })[];
+};
 
 export function localDataDirectory() {
   if (process.env.VERCEL) {
@@ -308,9 +312,9 @@ export async function matchDocumentChunks({
 }: {
   practiceId: string; locationId: string | null; embedding: number[]; model: string;
   query: string; limit?: number; minSimilarity?: number;
-}): Promise<MatchedChunk[]> {
+}, demoChunks?: DocumentChunk[]): Promise<MatchedChunk[]> {
   const count = Math.max(0, Math.min(limit, 50));
-  const db = client();
+  const db = demoChunks ? null : client();
   if (db) {
     const rows: (Omit<MatchedChunk, "page_title"> & { title: string })[] = unwrapRequired(await db.rpc("match_document_chunks", {
       p_practice_id: practiceId, p_location_id: locationId, p_query_embedding: JSON.stringify(embedding),
@@ -318,7 +322,7 @@ export async function matchDocumentChunks({
     }));
     return rows.map(({ title, ...row }) => ({ ...row, page_title: title }));
   }
-  const candidates = (await readStore()).documentChunks.filter((row) =>
+  const candidates = (demoChunks ?? (await readStore()).documentChunks).filter((row) =>
     row.practice_id === practiceId && row.embedding_model === model &&
     (!row.location_id || row.location_id === locationId),
   );
@@ -378,6 +382,24 @@ export async function saveConversation(
     const conversation = { ...fields, id: randomUUID(), practice_id: practiceId, created_at: updated_at };
     store.conversations.push(conversation);
     return conversation;
+  });
+}
+
+export async function savePracticeDemoRequest(data: DemoRequest) {
+  const db = client();
+  if (db) {
+    const { error } = await db.from("practice_demo_requests").insert(data);
+    // A retry on the same UTC day should look just like the first submission.
+    if (error && error.code !== "23505") throw new Error("Could not save the demo request.");
+    return;
+  }
+  await mutateStore((store) => {
+    const requests = store.practiceDemoRequests ??= [];
+    const now = new Date().toISOString();
+    if (requests.some((row) => row.work_email === data.work_email &&
+      row.practice_name.toLowerCase() === data.practice_name.toLowerCase() &&
+      row.created_at.startsWith(now.slice(0, 10)))) return;
+    requests.push({ ...data, id: randomUUID(), created_at: now });
   });
 }
 

@@ -21,7 +21,7 @@
     button, input, select, textarea { font: inherit; }
     button { cursor: pointer; }
     button:disabled { cursor: not-allowed; opacity: .62; }
-    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+    :focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
     .launcher, .primary { border: 0; background: var(--brand); color: var(--on-brand); font-weight: 700; }
     .launcher { display: flex; gap: 9px; align-items: center; margin-left: auto; border-radius: 999px; padding: 13px 19px; box-shadow: 0 8px 28px #163a3a40; }
     .launcher-icon { display: inline-grid; place-items: center; width: 21px; height: 18px; border: 1.5px solid currentColor; border-radius: 6px; font-size: 10px; }
@@ -52,6 +52,9 @@
     .composer { display: flex; gap: 6px; margin-top: 7px; }
     .composer input { flex: 1; }
     .lead { display: grid; gap: 8px; margin: 4px 0 10px; padding: 11px; border: 1px solid #cfe1dc; border-radius: 12px; background: #fff; }
+    .lead.sample { gap: 5px; padding: 9px; }
+    .lead.sample .fields { gap: 4px; }
+    .lead.sample :is(input, select, textarea) { padding: 4px 7px; }
     .lead strong { font-size: 14px; }
     .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
     .field { display: grid; gap: 3px; font-size: 12px; font-weight: 650; }
@@ -166,7 +169,8 @@
     root.append(styles, panel, trigger);
     document.body.append(host);
 
-    const visitorId = makeVisitorId();
+    let visitorId;
+    let sampleOnly = false;
     let conversationId;
     let selectedLocationId;
     let locations = [];
@@ -186,6 +190,10 @@
     function bubble(text, fromVisitor = false) {
       messages.append(el("p", fromVisitor ? "bubble visitor" : "bubble", text));
       stream.scrollTop = stream.scrollHeight;
+    }
+
+    function revealStart(element) {
+      stream.scrollTop += element.getBoundingClientRect().top - stream.getBoundingClientRect().top - 12;
     }
 
     function fillLocations(select, label) {
@@ -252,6 +260,9 @@
           host.style.setProperty("--on-brand", luminance > 0.179 ? "#000" : "#fff");
         }
         locations = Array.isArray(config.locations) ? config.locations : [];
+        sampleOnly = config.sampleOnly === true;
+        if (sampleOnly) book.textContent = "Try a sample inquiry";
+        else visitorId = makeVisitorId();
         selectedLocationId = locations.length === 1 ? locations[0].id : undefined;
         fillLocations(picker, "Choose location");
         picker.hidden = locations.length < 2;
@@ -260,6 +271,14 @@
         input.disabled = send.disabled = book.disabled = false;
         announce("");
         bubble(config.welcome_message || "Hi! How can we help you today?");
+        if (sampleOnly) {
+          for (const question of ["Do you offer dental implants?", "Do you accept Delta Dental?", "What are your hours?"]) {
+            const chip = button("chip", question);
+            chip.addEventListener("click", () => void sendQuestion(question));
+            choices.append(chip);
+          }
+          choices.hidden = false;
+        }
       } catch (error) {
         announce(error instanceof Error ? error.message : "Chat is unavailable.");
       } finally {
@@ -273,13 +292,16 @@
       trigger.setAttribute("aria-expanded", String(open));
       if (open) {
         void loadConfig();
-        (configReady ? input : close).focus();
+        if (sampleOnly && leadForm) focusSample();
+        else (configReady ? input : close).focus();
       } else trigger.focus();
     }
 
     async function sendQuestion(question, echo = true) {
       if (!configReady || busy || !question) return;
+      if (sampleOnly && leadForm) closeSample(false);
       busy = true;
+      if (sampleOnly) book.disabled = true;
       send.disabled = true;
       picker.disabled = true;
       choices.hidden = true;
@@ -306,13 +328,14 @@
           }
           choices.hidden = false;
         }
-        if (reply.suggestLeadCapture) showLead();
-        if (pendingQuestion) stream.scrollTop += choices.getBoundingClientRect().top - stream.getBoundingClientRect().top - 12;
+        if (reply.suggestLeadCapture && !sampleOnly) showLead();
+        if (pendingQuestion) revealStart(choices);
       } catch (error) {
         if (!input.value) input.value = question;
         announce(error instanceof Error ? error.message : "The message could not be sent.");
       } finally {
         busy = false;
+        if (sampleOnly) book.disabled = false;
         send.disabled = false;
         picker.disabled = false;
       }
@@ -326,7 +349,7 @@
         stream.scrollTop = stream.scrollHeight;
         return;
       }
-      const form = el("form", "lead");
+      const form = el("form", sampleOnly ? "lead sample" : "lead");
       leadForm = form;
       const grid = el("div", "fields");
       const field = (label, control, wide = false) => {
@@ -357,22 +380,40 @@
       intent.value = detectedIntent;
       field("What can we help with?", intent, true);
       const message = el("textarea");
-      Object.assign(message, { name: "message", rows: 2, maxLength: 2000, required: true });
+      Object.assign(message, { name: "message", rows: sampleOnly ? 1 : 2, maxLength: 2000, required: true });
       field("Message or reason", message, true);
       const errorMessage = el("p", "status");
       errorMessage.setAttribute("role", "status");
       errorMessage.hidden = true;
-      const submit = button("primary", "Send inquiry");
+      const submitLabel = sampleOnly ? "Preview inquiry" : "Send inquiry";
+      const submit = button("primary", submitLabel);
       submit.type = "submit";
-      form.append(el("strong", "", "Leave an inquiry"), grid,
-        el("p", "privacy", "The office will follow up. Please do not include sensitive medical details."), errorMessage, submit);
+      const note = sampleOnly ? "Fictional details only. Nothing will be saved or sent." :
+        "The office will follow up. Please do not include sensitive medical details.";
+      form.append(el("strong", "", sampleOnly ? "Sample inquiry" : "Leave an inquiry"), grid,
+        el("p", "privacy", note), errorMessage, submit);
+      if (sampleOnly) {
+        book.textContent = "Back to chat";
+        form.tabIndex = -1;
+        form.setAttribute("aria-label", "Sample inquiry");
+        const example = { name: "Alex Sample", phone: "312-555-0100", email: "alex@example.test", message: "Please call me back." };
+        for (const [name, value] of Object.entries(example)) {
+          Object.assign(form.elements.namedItem(name), { value, readOnly: true, autocomplete: "off" });
+        }
+      }
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
         if (submit.disabled) return;
+        const data = Object.fromEntries(new FormData(form));
+        if (sampleOnly) {
+          const office = locations.find(({ id }) => id === data.locationId)?.name || "practice";
+          closeSample();
+          bubble(`Demo: Alex’s callback request would go to the ${office} inbox. Nothing was saved or sent.`);
+          return;
+        }
         submit.disabled = true;
         submit.textContent = "Sending…";
         errorMessage.hidden = true;
-        const data = Object.fromEntries(new FormData(form));
         try {
           await request("/api/leads", {
             ...data, practiceId, conversationId,
@@ -386,11 +427,24 @@
           errorMessage.hidden = false;
         } finally {
           submit.disabled = false;
-          submit.textContent = "Send inquiry";
+          submit.textContent = submitLabel;
         }
       });
       stream.append(form);
-      stream.scrollTop = stream.scrollHeight;
+      if (sampleOnly) focusSample();
+      else stream.scrollTop = stream.scrollHeight;
+    }
+
+    function focusSample() {
+      leadForm.focus({ preventScroll: true });
+      revealStart(leadForm);
+    }
+
+    function closeSample(restoreFocus = true) {
+      leadForm.remove();
+      leadForm = undefined;
+      book.textContent = "Try a sample inquiry";
+      if (restoreFocus) book.focus({ preventScroll: true });
     }
 
     trigger.addEventListener("click", () => toggle(panel.hidden));
@@ -399,7 +453,7 @@
       if (event.key === "Escape") toggle(false);
     });
     picker.addEventListener("change", () => chooseLocation(picker.value));
-    book.addEventListener("click", showLead);
+    book.addEventListener("click", () => sampleOnly && leadForm ? closeSample() : showLead());
     composer.addEventListener("submit", (event) => {
       event.preventDefault();
       const text = input.value.trim();

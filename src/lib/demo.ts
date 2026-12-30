@@ -10,14 +10,14 @@ const downtownId = "bc39fc60-37c6-492f-9f01-2feb011a0003";
 const westsideId = "bc39fc60-37c6-492f-9f01-2feb011a0004";
 
 export const demoPages: [string, string, string, string?][] = [
-  ["/", "Welcome to BrightSmile", "BrightSmile Dental Group welcomes new patients at its Downtown and Westside offices."],
-  ["/services", "Dental services", "BrightSmile offers routine dental cleanings, exams, digital X-rays, fillings, crowns, and professional teeth whitening. We offer dental implants and Invisalign clear aligner consultations. BrightSmile offers emergency dental care for urgent dental concerns; please call to check availability."],
-  ["/about", "First visit", "New patients should bring a photo ID, dental insurance card, and a list of current medications to their first appointment. The BrightSmile team provides preventive and restorative dentistry and explains treatment options before you decide on care."],
+  ["/", "Welcome to BrightSmile", "BrightSmile Dental Group is accepting new patients at its Downtown and Westside offices."],
+  ["/services", "Dental services", "We provide preventive dental care and offer services such as routine dental cleanings, exams, digital X-rays, fillings, crowns, and professional teeth whitening. We offer dental implants and Invisalign clear aligner consultations. We offer emergency dental care; please call the office to check availability and ask which urgent concerns we treat."],
+  ["/about", "First visit", "We are taking new patients at both offices. New patients should bring a photo ID, dental insurance card, and a list of current medications to their first appointment. The BrightSmile team provides preventive and restorative dentistry and explains treatment options before you decide on care."],
   ["/insurance", "Dental insurance", "BrightSmile accepts Delta Dental, Cigna Dental, and Aetna dental PPO plans. The office can verify your dental coverage before your appointment."],
-  ["/contact", "Contact BrightSmile", "You can request a dental appointment by contacting the office. The scheduling team will follow up to confirm availability. Call Downtown at 312-555-0130 or Westside at 312-555-0145."],
-  ["/locations", "Office locations", "Choose the Downtown office at 120 Main Street, Suite 200, or the Westside office at 45 West Park Avenue. Both offices welcome new patients."],
-  ["/locations/downtown", "Downtown office", "The Downtown office is at 120 Main Street, Suite 200. Downtown offers crowns and same-day emergency dental appointments when available. Downtown is open 8 AM–5 PM Monday through Thursday and 8 AM–4 PM Friday; it is closed on Saturday and Sunday.", downtownId],
-  ["/locations/westside", "Westside office", "The Westside office is at 45 West Park Avenue. Westside offers Saturday appointments and professional teeth whitening. Westside is open 8 AM–5 PM Monday through Thursday, 8 AM–4 PM Friday, and 9 AM–1 PM Saturday; it is closed Sunday.", westsideId],
+  ["/contact", "Contact BrightSmile", "If you want to book an appointment, leave a request for the scheduling team to confirm availability. To schedule a cleaning or exam, call Downtown at 312-555-0130 or Westside at 312-555-0145."],
+  ["/locations", "Office locations", "Choose the Downtown office at 120 Main Street, Suite 200, or the Westside office at 45 West Park Avenue. Both offices accept new patients."],
+  ["/locations/downtown", "Downtown office", "The Downtown office is located at 120 Main Street, Suite 200. The Downtown phone number is 312-555-0130. Downtown offers crowns and same-day emergency dental appointments when available. Downtown is open 8 AM–5 PM Monday through Thursday and 8 AM–4 PM Friday. Downtown is closed on weekends, so you cannot book a Saturday cleaning here.", downtownId],
+  ["/locations/westside", "Westside office", "The Westside office is located at 45 West Park Avenue. The Westside phone number is 312-555-0145. Westside offers Saturday appointments and professional teeth whitening. To book a Saturday cleaning, get in touch with Westside for a time between 9 AM and 1 PM and wait for the team to confirm. Westside is open 8 AM–5 PM Monday through Thursday, 8 AM–4 PM Friday, and 9 AM–1 PM Saturday; it is closed Sunday.", westsideId],
 ];
 
 export function makeDemoData() {

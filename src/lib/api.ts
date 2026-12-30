@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { getCurrentPractice } from "@/lib/auth";
 import { isSupabaseConfigured } from "@/lib/config";
-import { DEMO_PRACTICE_ID, DEMO_WIDGET_ID } from "@/lib/demo";
+import { DEMO_PRACTICE_ID, DEMO_WIDGET_ID, makeDemoData } from "@/lib/demo";
 import type { LeadIntent, Location, OfficeHours } from "@/lib/types";
 import { getOfficeHours } from "@/lib/hours";
 
@@ -135,12 +135,10 @@ export function optionalId(value: unknown, field: string) {
   return value == null || value === "" ? null : identifier(value, field);
 }
 
-export function widgetPracticeId(value: unknown) {
-  if (value === DEMO_WIDGET_ID) {
-    if (isSupabaseConfigured()) throw new ApiError(404, "The demo is only available in local mode.");
-    return DEMO_PRACTICE_ID;
-  }
-  return identifier(value, "practiceId");
+export function widgetTarget(value: unknown) {
+  const practiceId = value === DEMO_WIDGET_ID ? DEMO_PRACTICE_ID : identifier(value, "practiceId");
+  const demo = practiceId === DEMO_PRACTICE_ID && isSupabaseConfigured() ? makeDemoData() : null;
+  return { practiceId, demo };
 }
 
 export function locationFields(location: Location) {
