@@ -5,6 +5,7 @@ import { DEMO_PRACTICE_ID } from "@/lib/demo";
 import type { Location, Practice } from "@/lib/types";
 
 const blockTags = new Set(["title", "h1", "h2", "h3", "h4", "h5", "h6", "p", "li"]);
+const sectionTags = new Set(["section", "article", "aside", "main"]);
 const hiddenTags = new Set(["noscript", "svg", "template"]);
 const rawTags = new Set(["script", "style"]);
 const keyPaths = /\/(services?|about(?:-us)?|locations?|contact(?:-us)?|insurance|hours|new[-_]patients?|team|faq)(?:[/-]|$)/i;
@@ -51,7 +52,7 @@ export function parseDentalHtml(html: string, pageUrl: URL) {
   let heading = "";
   let active = "";
   let pieces: string[] = [];
-  const blocks: { text: string; level: number }[] = [];
+  const blocks: ({ text: string; level: number } | { boundary: "start" | "end" })[] = [];
   const links = new Set<string>();
   const hidden: string[] = [];
   let navigation = 0;
@@ -110,7 +111,10 @@ export function parseDentalHtml(html: string, pageUrl: URL) {
       else if (navigation) navigation--;
     }
     if (!navigation) {
-      if (!close && blockTags.has(tag)) { flush(); active = tag; }
+      if (sectionTags.has(tag)) {
+        flush();
+        blocks.push({ boundary: close ? "end" : "start" });
+      } else if (!close && blockTags.has(tag)) { flush(); active = tag; }
       else if (close && active === tag) flush();
       else if (!close && tag === "br" && active) pieces.push(" ");
     }
@@ -164,11 +168,18 @@ export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, lo
   }
 
   const pageOffice = identify(`${url.pathname} ${page.hasTitle ? page.page_title : ""}`);
-  const headings: { level: number; office: string }[] = [];
+  let headings: { level: number; office: string }[] = [];
+  const sections: (typeof headings)[] = [];
   const groups = new Map<string | null, Set<string>>();
   let remaining = 16_000;
   let truncated = false;
-  for (const { text, level } of page.blocks) {
+  for (const block of page.blocks) {
+    if ("boundary" in block) {
+      if (block.boundary === "start") sections.push([...headings]);
+      else headings = sections.pop() ?? headings;
+      continue;
+    }
+    const { text, level } = block;
     // A named heading scopes its section, but a mention in a paragraph scopes only that block.
     while (level && headings.length && headings.at(-1)!.level >= level) headings.pop();
     const office = pageOffice ?? identify(text) ?? headings.at(-1)?.office ?? null;

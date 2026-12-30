@@ -77,6 +77,20 @@ test("office groups share one character budget per page", () => {
   assert.ok(chunks.every(({ location_id }) => location_id === null));
 });
 
+test("closing an office section restores the parent scope even without another heading", () => {
+  const { chunks } = indexPage(`
+    <section><h2>Downtown</h2><p>Morning visits.</p>
+      <article><h3>Westside</h3><p>Afternoon visits.</p></article>
+      <p>Evening visits.</p>
+    </section>
+    <section><p>We offer cleanings.</p></section>`);
+  assert.deepEqual(chunks, [
+    { location_id: "a", content: "Downtown Morning visits. Evening visits." },
+    { location_id: "b", content: "Westside Afternoon visits." },
+    { location_id: null, content: "We offer cleanings." },
+  ]);
+});
+
 test("a fallback page title from the first heading does not claim the next office's details", () => {
   const { chunks } = indexPage("<h2>Downtown</h2><p>Morning visits.</p><h2>Westside</h2><p>Evening visits.</p>");
   assert.deepEqual(chunks, [
