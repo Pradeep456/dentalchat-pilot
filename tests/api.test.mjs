@@ -274,8 +274,8 @@ test("crawl, chat, and lead APIs work end to end with location scope, closed hou
   const fetched = [];
   const sites = {
     "/demo-site": '<title>Example Dental</title><p>Welcome to our dental offices.</p><nav><a href="/demo-site/archive">Archive</a><a href="/demo-site/services">Services</a><a href="/demo-site/locations/westside">Westside</a><a href="/private">Not crawlable</a><a href="/demo-site/redirect">Bad redirect</a></nav>',
-    "/demo-site/archive": "<title>Archive</title><p>Archived newsletters.</p>",
-    "/demo-site/services": "<title>Dental services</title><p>We offer dental cleanings and crowns.</p>",
+    "/demo-site/archive": "<h2>Dental implants</h2><p>We offer these only at Eastside.</p><p>We offer consultations on Fridays.</p><h2>Other services</h2><p>We offer fillings.</p>",
+    "/demo-site/services": "<title>Dental services</title><p>We offer dental cleanings and crowns.</p><p>Eastside offers orthodontic consultations.</p>",
     "/demo-site/locations/westside": "<title>Westside office</title><p>The Westside office offers Saturday appointments.</p>",
   };
   const server = createServer((req, res) => {
@@ -307,9 +307,9 @@ test("crawl, chat, and lead APIs work end to end with location scope, closed hou
   const recrawl = await post(crawl);
   assert.equal(recrawl.response.status, 200);
   assert.equal(recrawl.data.pagesCrawled, 4);
-  assert.equal(recrawl.data.chunksStored, 4);
+  assert.equal(recrawl.data.chunksStored, 6);
   const index = (await call(indexedPages, "GET")).data;
-  assert.equal(index.chunksStored, 4);
+  assert.equal(index.chunksStored, 6);
   assert.ok(index.lastCrawledAt);
   assert.ok(index.pages.some(({ page_title, source_url }) => page_title === "Dental services" && source_url.endsWith("/services")));
   assert.ok(recrawl.data.sampleTitles.includes("Dental services"));
@@ -330,6 +330,16 @@ test("crawl, chat, and lead APIs work end to end with location scope, closed hou
   assert.match(generic.data.reply, /currently closed[\s\S]*8:00 AM/);
   assert.equal(generic.data.suggestLeadCapture, true);
   assert.equal(generic.data.sources[0].url, appOrigin + "/demo-site/services");
+  const shared = await answer("Do you offer dental cleanings?", { locationId: west.id });
+  assert.match(shared.data.reply, /We offer dental cleanings and crowns/);
+  const westConsult = await answer("Do you offer orthodontic consultations?", { locationId: west.id });
+  assert.deepEqual(westConsult.data.sources, []);
+  const eastConsult = await answer("Do you offer orthodontic consultations?", { locationId: east.id });
+  assert.match(eastConsult.data.reply, /Eastside offers orthodontic consultations/);
+  const westImplants = await answer("Do you offer dental implants?", { locationId: west.id });
+  assert.deepEqual(westImplants.data.sources, []);
+  const eastImplants = await answer("Do you offer dental implants?", { locationId: east.id });
+  assert.match(eastImplants.data.reply, /Dental implants We offer these only at Eastside/);
   const booking = await answer("Can I book an appointment?", { conversationId: generic.data.conversationId });
   assert.equal(booking.data.needsLocationSelection, true);
   assert.equal(booking.data.detectedIntent, "appointment");
@@ -368,7 +378,7 @@ test("crawl, chat, and lead APIs work end to end with location scope, closed hou
   assert.equal("visitor_id" in savedTurns, false);
   await call(updatePractice, "PATCH", { website_url: "http://127.0.0.1" });
   assert.equal((await post(crawl)).response.status, 422);
-  assert.equal((await call(me, "GET")).data.stats.chunks, 4);
+  assert.equal((await call(me, "GET")).data.stats.chunks, 6);
 });
 
 test("public demo alias resolves to the seeded dashboard, site widget, and chat", async () => {
