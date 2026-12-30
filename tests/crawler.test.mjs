@@ -194,11 +194,31 @@ test("restrictions preserve lists and punctuation in registered office names on 
   }
 });
 
+test("address restrictions accept semicolon lists and optional terminal abbreviation dots", () => {
+  const url = new URL("https://dental.example/services");
+  const offices = ["120 Main St", "45 West Park Ave", "78 Elm Rd"].map((address) => ({ id: address, name: "", address }));
+  for (const [description, expected] of [
+    ["Available only at 120 Main St; 45 West Park Ave.", ["120 Main St", "45 West Park Ave"]],
+    ["Only at 120 Main St; 45 West Park Ave! Call today.", ["120 Main St", "45 West Park Ave"]],
+    ["Only at 120 Main St.; 45 West Park Ave. Call us.", ["120 Main St", "45 West Park Ave"]],
+    ["120 Main St.; 45 West Park Ave. only.", ["120 Main St", "45 West Park Ave"]],
+    ["120 Main St. only.", ["120 Main St"]],
+    ["Only at 120 Main St. 78 Elm Rd can refer you.", ["120 Main St"]],
+  ]) {
+    const html = `<h2>Implants</h2><p>${description}</p><p>Friday visits.</p>`;
+    const { chunks } = chunkPage(parseDentalHtml(html, url), url, offices);
+    assert.deepEqual(chunks, expected.map((location_id) => ({
+      location_id, content: `Implants ${description} Friday visits.`,
+    })));
+  }
+});
+
 test("a referral in another sentence does not widen an office restriction", () => {
   const url = new URL("https://dental.example/services");
   const offices = ["Downtown", "Westside", "St. Paul"].map((name) => ({ id: name, name, address: "" }));
   for (const [description, expected] of [
     ["Only at Downtown. Westside can refer you.", "Downtown"],
+    ["Only at Downtown; Westside can refer you.", "Downtown"],
     ["Only at St. Paul. Westside can refer you.", "St. Paul"],
     ["Call Westside. Downtown only.", "Downtown"],
   ]) {

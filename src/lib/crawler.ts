@@ -163,8 +163,9 @@ function words(value: string) {
 }
 
 function listWords(value: string) {
-  // A stop can occur inside a registered name like St. Paul, but cannot join two offices.
-  const tokens = value.toLowerCase().normalize("NFKC").match(/[\p{L}\p{N}]+|[.!?;:—]/gu);
+  // Ignore abbreviation dots at the end of a list item, not sentence breaks between names.
+  const normalized = value.toLowerCase().normalize("NFKC").trim().replace(/\.(?=\s*,|$)/gu, "");
+  const tokens = normalized.match(/[\p{L}\p{N}]+|[.!?:—]/gu);
   return ` ${tokens?.join(" ") ?? ""} `;
 }
 
@@ -183,16 +184,26 @@ export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, lo
     const prefix = exclusiveAvailability.exec(subject);
     const marker = prefix ?? /\s+(?:only|exclusively)[.!]?$/i.exec(subject);
     if (!marker) return [];
-    const list = listWords(prefix ? subject.slice(marker.index + marker[0].length) : subject.slice(0, marker.index));
+    const parts = (prefix ? subject.slice(marker.index + marker[0].length) : subject.slice(0, marker.index)).split(";");
+    if (!prefix) parts.reverse();
     const matched = new Set<string>();
-    let length = 0;
-    const adjacent = (term: string) => prefix ? list.startsWith(term, length) : list.endsWith(term, list.length - length);
-    while (length < list.length - 1) {
-      const name = officeTerms.find(adjacent);
-      if (name) matched.add(name);
-      const term = name ?? officeListWords.find(adjacent);
-      if (!term) break;
-      length += term.length - 1;
+    for (const part of parts) {
+      const list = listWords(part);
+      const names: string[] = [];
+      let length = 0;
+      const adjacent = (term: string) => prefix ? list.startsWith(term, length) : list.endsWith(term, list.length - length);
+      while (length < list.length - 1) {
+        const name = officeTerms.find(adjacent);
+        if (name) names.push(name);
+        const term = name ?? officeListWords.find(adjacent);
+        if (!term) break;
+        length += term.length - 1;
+      }
+      // After a semicolon accept another list entry, not a new clause like “Westside can refer you”.
+      const complete = length === list.length - 1;
+      if (!names.length || (matched.size && !complete && ![" . ", " ! ", " ? "].some(adjacent))) break;
+      for (const name of names) matched.add(name);
+      if (!complete) break;
     }
     return offices.filter(({ terms }) => terms.some((term) => matched.has(term))).map(({ id }) => id);
   }
