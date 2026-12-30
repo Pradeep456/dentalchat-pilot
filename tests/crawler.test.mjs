@@ -105,6 +105,17 @@ test("explicit multi-office services override a single heading for just that par
   ]);
 });
 
+test("service names stay with their office restrictions, not the next shared service", () => {
+  const { chunks } = indexPage(`
+    <h2>Dental implants</h2><p>Available only at Downtown.</p>
+    <h2>Veneers</h2><p>Available only at Downtown.</p>
+    <h2>Cleanings</h2><p>We offer preventive care.</p>`);
+  assert.deepEqual(chunks, [
+    { location_id: "a", content: "Dental implants Available only at Downtown. Veneers Available only at Downtown." },
+    { location_id: null, content: "Cleanings We offer preventive care." },
+  ]);
+});
+
 test("a fallback page title from the first heading does not claim the next office's details", () => {
   const { chunks } = indexPage("<h2>Downtown</h2><p>Morning visits.</p><h2>Westside</h2><p>Evening visits.</p>");
   assert.deepEqual(chunks, [

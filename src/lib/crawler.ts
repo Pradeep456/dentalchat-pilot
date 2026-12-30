@@ -172,18 +172,30 @@ export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, lo
   const groups = new Map<string | null, Set<string>>();
   let remaining = 16_000;
   let truncated = false;
-  for (const block of page.blocks) {
+  for (let index = 0; index < page.blocks.length; index++) {
+    const block = page.blocks[index];
     if ("boundary" in block) {
       if (block.boundary === "start") sections.push([...headings]);
       else headings = sections.pop() ?? headings;
       continue;
     }
-    const { text, level } = block;
+    const { level } = block;
+    let text = block.text;
     // A named heading scopes its section, but a mention in a paragraph scopes only that block.
     while (level && headings.length && headings.at(-1)!.level >= level) headings.pop();
     const mentioned = pageOffices.length === 1 ? pageOffices : identify(text);
-    const scope = mentioned.length ? mentioned : headings.at(-1)?.scope ?? [];
-    if (level && scope.length) headings.push({ level, scope });
+    let scope = mentioned.length ? mentioned : headings.at(-1)?.scope ?? [];
+    if (level && mentioned.length) headings.push({ level, scope });
+    // Keep a service label with its qualifying description, including repeated restrictions.
+    const next = page.blocks[index + 1];
+    if (level && !mentioned.length && next && "text" in next && !next.level) {
+      const described = identify(next.text);
+      if (described.length) {
+        scope = described;
+        text += ` ${next.text}`;
+        index++;
+      }
+    }
     const shared = !scope.length || (scope.length > 1 && scope.length === offices.length);
     const targets = (shared ? [null] : scope).filter((id) => !groups.get(id)?.has(text));
     if (!targets.length) continue;
@@ -218,11 +230,14 @@ export async function crawlPractice(practice: Practice, locations: Location[]) {
   const attempted = new Set([start.href, home.url.href]);
   const visit = (url: URL, html: string) => {
     const page = parseDentalHtml(html, url);
-    pages.set(url.href, page.page_title);
     const { chunks, truncated } = chunkPage(page, url, locations);
+    // A fallback heading may describe only one office, not every search result.
+    const mixed = chunks.some((chunk) => chunk.location_id !== chunks[0].location_id);
+    const page_title = !page.hasTitle && mixed ? url.pathname.slice(0, 240) : page.page_title;
+    pages.set(url.href, page_title);
     if (!chunks.length) warnings.push(`${url.pathname}: no readable text found.`);
     if (truncated) warnings.push(`${url.pathname}: only the first 16,000 characters were indexed.`);
-    for (const chunk of chunks) documentChunks.push({ source_url: url.href, page_title: page.page_title, ...chunk });
+    for (const chunk of chunks) documentChunks.push({ source_url: url.href, page_title, ...chunk });
     for (const link of page.links) {
       if (attempted.has(link)) continue;
       if (isDemo && !isOwnDemoUrl(new URL(link))) continue;
