@@ -9,6 +9,7 @@ const sectionTags = new Set(["section", "article", "aside", "main"]);
 const hiddenTags = new Set(["noscript", "svg", "template"]);
 const rawTags = new Set(["script", "style"]);
 const keyPaths = /\/(services?|about(?:-us)?|locations?|contact(?:-us)?|insurance|hours|new[-_]patients?|team|faq)(?:[/-]|$)/i;
+const comparisonClause = /\b(?:unlike|in contrast (?:to|with)|compared (?:to|with)|as opposed to)\s+[^,;:.!?]+/giu;
 const namedEntities: Record<string, string> = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
   ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", bull: "•", copy: "©",
@@ -187,8 +188,11 @@ export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, lo
     const { level, text } = block;
     // A named heading scopes its section, but a mention in a paragraph scopes only that block.
     while (level && headings.length && headings.at(-1)!.level >= level) headings.pop();
-    const mentioned = pageOffices.length === 1 ? pageOffices : identify(text);
-    const scope = mentioned.length ? mentioned : headings.at(-1)?.scope ?? [];
+    const inherited = headings.at(-1)?.scope ?? [];
+    // Comparison objects are not the offices offering the service. Keep the original quote intact.
+    const subject = !level && inherited.length ? text.replace(comparisonClause, " ") : text;
+    const mentioned = pageOffices.length === 1 ? pageOffices : identify(subject);
+    const scope = mentioned.length ? mentioned : inherited;
     if (level && mentioned.length) headings.push({ level, scope });
     // Index the service label once per scope that actually has a description.
     const next = page.blocks[index + 1];

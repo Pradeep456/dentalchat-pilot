@@ -118,6 +118,18 @@ test("explicit multi-office services override a single heading for just that par
   ]);
 });
 
+test("comparing offices does not make them providers of the service", () => {
+  const url = new URL("https://dental.example/services");
+  const locations = ["Downtown", "Westside", "Northside"].map((name) => ({ name, id: name, address: "" }));
+  const html = `<h2>Downtown</h2>
+    <p>Unlike Westside and Northside, we offer sedation dentistry.</p>
+    <p>Westside offers whitening, unlike Northside.</p>`;
+  assert.deepEqual(chunkPage(parseDentalHtml(html, url), url, locations).chunks, [
+    { location_id: "Downtown", content: "Downtown Unlike Westside and Northside, we offer sedation dentistry." },
+    { location_id: "Westside", content: "Westside offers whitening, unlike Northside." },
+  ]);
+});
+
 test("service names stay with their office restrictions, not the next shared service", () => {
   const { chunks } = indexPage(`
     <h2>Dental implants</h2><p>Available only at Downtown.</p>
