@@ -172,43 +172,46 @@ export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, lo
   let headings: { level: number; scope: string[] }[] = [];
   const sections: (typeof headings)[] = [];
   const groups = new Map<string | null, Set<string>>();
+  let label: { text: string; usedBy: Set<string | null> } | undefined;
   let remaining = 16_000;
   let truncated = false;
   for (let index = 0; index < page.blocks.length; index++) {
     const block = page.blocks[index];
+    if ("boundary" in block || block.level) label = undefined;
     if ("boundary" in block) {
       if (block.boundary === "start") sections.push([...headings]);
       else headings = sections.pop() ?? headings;
       continue;
     }
-    const { level } = block;
-    let text = block.text;
+    if (remaining <= 0) { truncated = true; break; }
+    const { level, text } = block;
     // A named heading scopes its section, but a mention in a paragraph scopes only that block.
     while (level && headings.length && headings.at(-1)!.level >= level) headings.pop();
     const mentioned = pageOffices.length === 1 ? pageOffices : identify(text);
-    let scope = mentioned.length ? mentioned : headings.at(-1)?.scope ?? [];
+    const scope = mentioned.length ? mentioned : headings.at(-1)?.scope ?? [];
     if (level && mentioned.length) headings.push({ level, scope });
-    // Keep a service label with its qualifying description, including repeated restrictions.
+    // Index the service label once per scope that actually has a description.
     const next = page.blocks[index + 1];
     if (level && !mentioned.length && next && "text" in next && !next.level) {
-      const described = identify(next.text);
-      if (described.length) {
-        scope = described;
-        text += ` ${next.text}`;
-        index++;
-      }
+      label = { text, usedBy: new Set() };
+      continue;
     }
     const shared = !scope.length || (scope.length > 1 && scope.length === offices.length);
-    const targets = (shared ? [null] : scope).filter((id) => !groups.get(id)?.has(text));
-    if (!targets.length) continue;
-    if (remaining <= 0) { truncated = true; break; }
-    for (const id of targets) {
+    const firstDescription = label?.usedBy.size === 0;
+    const content = label && firstDescription ? `${label.text} ${text}` : text;
+    let added = false;
+    for (const id of shared ? [null] : scope) {
       const group = groups.get(id) ?? new Set<string>();
-      group.add(text.slice(0, remaining));
+      const prefix = label && !firstDescription && !label.usedBy.has(id) ? `${label.text} ` : "";
+      label?.usedBy.add(id);
+      if (group.has(prefix + content)) continue;
+      group.add(prefix + content.slice(0, remaining));
       groups.set(id, group);
+      added = true;
     }
-    if (text.length > remaining) { truncated = true; break; }
-    remaining -= text.length + 1;
+    if (!added) continue;
+    if (content.length > remaining) { truncated = true; break; }
+    remaining -= content.length + 1;
   }
   // Split before overlapping chunks are generated so office-only details never bleed into shared chunks.
   const chunks = [...groups].flatMap(([location_id, blocks]) =>

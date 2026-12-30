@@ -129,6 +129,18 @@ test("service names stay with their office restrictions, not the next shared ser
   ]);
 });
 
+test("one office note does not take a service label away from the shared description", () => {
+  const { chunks } = indexPage(`
+    <h2>Dental implants</h2><p>Downtown has evening appointments.</p>
+    <p>We offer this service at every office.</p><p>Call for details.</p>
+    <h2>Veneers</h2><p>Exclusive to Westside.</p>`);
+  assert.deepEqual(chunks, [
+    { location_id: "a", content: "Dental implants Downtown has evening appointments." },
+    { location_id: null, content: "Dental implants We offer this service at every office. Call for details." },
+    { location_id: "b", content: "Veneers Exclusive to Westside." },
+  ]);
+});
+
 test("a fallback page title from the first heading does not claim the next office's details", () => {
   const { chunks } = indexPage("<h2>Downtown</h2><p>Morning visits.</p><h2>Westside</h2><p>Evening visits.</p>");
   assert.deepEqual(chunks, [
