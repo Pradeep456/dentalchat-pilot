@@ -165,6 +165,20 @@ test("one office note does not take a service label away from the shared descrip
   ]);
 });
 
+test("only offices in an availability restriction govern follow-up details", () => {
+  const { chunks } = indexPage(`
+    <h2>Cleanings</h2><p>Downtown offers evening appointments only in summer.</p>
+    <p>We offer this service at every office.</p>
+    <h2>Dental implants</h2><p>Unlike Westside, we offer implants only at Downtown.</p>
+    <p>Consultations on Fridays.</p>
+    <h2>Veneers</h2><p>Westside only.</p><p>Consultations on Tuesdays.</p>`);
+  assert.deepEqual(chunks, [
+    { location_id: "a", content: "Cleanings Downtown offers evening appointments only in summer. Dental implants Unlike Westside, we offer implants only at Downtown. Consultations on Fridays." },
+    { location_id: null, content: "Cleanings We offer this service at every office." },
+    { location_id: "b", content: "Veneers Westside only. Consultations on Tuesdays." },
+  ]);
+});
+
 test("a fallback page title from the first heading does not claim the next office's details", () => {
   const { chunks } = indexPage("<h2>Downtown</h2><p>Morning visits.</p><h2>Westside</h2><p>Evening visits.</p>");
   assert.deepEqual(chunks, [
