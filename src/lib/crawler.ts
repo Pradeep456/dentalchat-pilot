@@ -112,10 +112,12 @@ export function parseDentalHtml(html: string, pageUrl: URL) {
     }
     if (!navigation) {
       if (sectionTags.has(tag)) {
-        flush();
+        // List items can contain sectioning elements without ending the item.
+        if (active === "li") pieces.push(" ");
+        else flush();
         blocks.push({ boundary: close ? "end" : "start" });
       } else if (!close && blockTags.has(tag)) { flush(); active = tag; }
-      else if (close && active === tag) flush();
+      else if (close && (active === tag || (active === "li" && (tag === "ul" || tag === "ol")))) flush();
       else if (!close && tag === "br" && active) pieces.push(" ");
     }
 

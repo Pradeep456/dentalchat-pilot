@@ -91,6 +91,19 @@ test("closing an office section restores the parent scope even without another h
   ]);
 });
 
+test("section wrappers preserve list text and the surrounding office scope", () => {
+  const { chunks } = indexPage(`
+    <ul><li><article>We offer cleanings.</article></li>
+      <li>Downtown<section>offers whitening.</section>Call ahead.</li></ul>
+    <section><h2>Westside</h2><ul><li><article>Morning visits.</article></ul></section>
+    <p>Bring ID.</p>`);
+  assert.deepEqual(chunks, [
+    { location_id: null, content: "We offer cleanings. Bring ID." },
+    { location_id: "a", content: "Downtown offers whitening. Call ahead." },
+    { location_id: "b", content: "Westside Morning visits." },
+  ]);
+});
+
 test("explicit multi-office services override a single heading for just that paragraph", () => {
   const html = `<h2>Downtown</h2><p>Downtown and Westside offer cleanings.</p><p>Morning visits.</p>`;
   assert.deepEqual(indexPage(html).chunks, [
