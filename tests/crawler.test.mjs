@@ -179,6 +179,21 @@ test("only offices in an availability restriction govern follow-up details", () 
   ]);
 });
 
+test("restrictions preserve lists and punctuation in registered office names on either side of 'only'", () => {
+  const url = new URL("https://dental.example/services");
+  const offices = ["Downtown", "Westside", "Northside", "St. Paul"].map((name) => ({ id: name, name, address: "" }));
+  for (const [description, expected] of [
+    ["Offered only at Downtown, Westside and Northside.", ["Downtown", "Westside", "Northside"]],
+    ["Offered only at our St. Paul office.", ["St. Paul"]],
+    ["Downtown and Westside only.", ["Downtown", "Westside"]],
+    ["Downtown office only.", ["Downtown"]],
+  ]) {
+    const html = `<h2>Implants</h2><p>${description}</p><p>Friday visits.</p>`;
+    const { chunks } = chunkPage(parseDentalHtml(html, url), url, offices);
+    assert.deepEqual(chunks.filter((c) => c.content.includes("Friday")).map((c) => c.location_id), expected, description);
+  }
+});
+
 test("a fallback page title from the first heading does not claim the next office's details", () => {
   const { chunks } = indexPage("<h2>Downtown</h2><p>Morning visits.</p><h2>Westside</h2><p>Evening visits.</p>");
   assert.deepEqual(chunks, [

@@ -10,7 +10,8 @@ const hiddenTags = new Set(["noscript", "svg", "template"]);
 const rawTags = new Set(["script", "style"]);
 const keyPaths = /\/(services?|about(?:-us)?|locations?|contact(?:-us)?|insurance|hours|new[-_]patients?|team|faq)(?:[/-]|$)/i;
 const comparisonClause = /\b(?:unlike|in contrast (?:to|with)|compared (?:to|with)|as opposed to)\s+.*?(?=[,;:.!?—]|\s–\s|$)/giu;
-const exclusiveAvailability = /\b(?:(?:only|solely|exclusively)(?:\s+\w+){0,3}?\s+(?:at|in|from)|(?:exclusive|limited)\s+to)\s+([^,;:.!?—]+)/i;
+const exclusiveAvailability = /\b(?:(?:only|solely|exclusively)(?:\s+\w+){0,3}?\s+(?:at|in|from)|(?:exclusive|limited)\s+to)\s+/i;
+const officeListWords = ["and", "or", "our", "the", "office", "offices", "location", "locations"].map(words);
 const namedEntities: Record<string, string> = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
   ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", bull: "•", copy: "©",
@@ -165,18 +166,26 @@ export function chunkPage(page: ReturnType<typeof parseDentalHtml>, url: URL, lo
   const offices = locations.map(({ id, name, address }) => ({
     id, terms: [name, address].map(words).filter((term) => term.trim().length >= 3),
   }));
+  const officeTerms = offices.flatMap(({ terms }) => terms).sort((a, b) => b.length - a.length);
   function identify(text: string) {
     const normalized = words(text);
     return offices.filter(({ terms }) => terms.some((term) => normalized.includes(term))).map(({ id }) => id);
   }
   function restrictedOffices(description: string) {
     const subject = description.replace(comparisonClause, " ");
-    const target = exclusiveAvailability.exec(subject)?.[1];
-    if (target) return identify(target);
-    const suffix = /\s+(?:only|exclusively)[.!]?$/i.exec(subject);
-    if (!suffix) return [];
-    const before = words(subject.slice(0, suffix.index));
-    return offices.filter(({ terms }) => terms.some((term) => before.endsWith(term))).map(({ id }) => id);
+    const prefix = exclusiveAvailability.exec(subject);
+    const marker = prefix ?? /\s+(?:only|exclusively)[.!]?$/i.exec(subject);
+    if (!marker) return [];
+    // Read the adjacent list of known names in either direction, not a punctuation-delimited phrase.
+    const list = words(prefix ? subject.slice(marker.index + marker[0].length) : subject.slice(0, marker.index));
+    let length = 0;
+    const adjacent = (term: string) => prefix ? list.startsWith(term, length) : list.endsWith(term, list.length - length);
+    while (length < list.length - 1) {
+      const term = officeTerms.find(adjacent) ?? officeListWords.find(adjacent);
+      if (!term) break;
+      length += term.length - 1;
+    }
+    return identify(prefix ? list.slice(0, length) : list.slice(list.length - length));
   }
 
   const pageOffices = identify(`${url.pathname} ${page.hasTitle ? page.page_title : ""}`);
