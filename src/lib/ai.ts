@@ -17,12 +17,14 @@ export function detectLeadIntent(question: string): LeadIntent {
   return "general_inquiry";
 }
 
-export function detectLocation(question: string, locations: Location[]) {
+export function detectLocation(question: string, locations: Location[], { allowMissingApostrophe = false } = {}) {
   const normalized = normalizeLocation(question);
-  const matches = locations.filter(({ name, address }) => [name, address].some((value) => {
+  const mentions = (value: string) => {
     const matchable = normalizeLocation(value).trim();
     return Boolean(matchable && normalized.includes(` ${matchable} `));
-  }));
+  };
+  const matches = locations.filter(({ name, address }) =>
+    mentions(name) || mentions(address) || (allowMissingApostrophe && mentions(`${name}s`)));
   if (matches.length) return matches.length === 1 ? matches[0] : null;
   const generic = new Set(["dental", "dentistry", "group", "office", "clinic", "location", "center", "branch"]);
   const names = locations.map(({ name }) => new Set(normalizeLocation(name).trim().split(" ")));
@@ -186,7 +188,7 @@ export async function answerPracticeQuestion({ practiceId, question, locations, 
 }) {
   const practiceLocations = locations.filter((location) => location.practice_id === practiceId);
   const location = practiceLocations.find(({ id }) => id === locationId) ??
-    detectLocation(question, practiceLocations) ??
+    detectLocation(question, practiceLocations, { allowMissingApostrophe: Boolean(demoChunks) }) ??
     practiceLocations.find(({ id }) => id === previousLocationId) ?? null;
   const intent = detectLeadIntent(question);
   const wantsHours = /\b(hours|closed|(?:open|close) (?:today|now|on|at|tomorrow)|(?:when|time).{0,25}\b(?:open|close))\b|\b(?:are|is)\b.{0,20}\bopen\s*[?!.]?$/i.test(question);
