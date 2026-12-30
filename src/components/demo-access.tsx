@@ -1,12 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { browserApi, errorText } from "@/lib/browser-api";
 
 export function DemoAccess({ email, password }: { email: string; password: string }) {
-  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
 
@@ -15,8 +13,7 @@ export function DemoAccess({ email, password }: { email: string; password: strin
     setNotice("");
     try {
       await browserApi("/api/auth/login", "POST", { email, password });
-      router.replace("/dashboard");
-      router.refresh();
+      window.location.replace("/dashboard");
     } catch (error) {
       setNotice(errorText(error));
       setBusy(false);
