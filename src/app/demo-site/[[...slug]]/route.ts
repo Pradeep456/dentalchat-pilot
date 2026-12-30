@@ -31,8 +31,9 @@ function extraContent(path: string) {
   return `<section class="content-block"><h2>Call the ${downtown ? "Downtown" : "Westside"} office</h2><p><a href="tel:${downtown ? "+13125550130" : "+13125550145"}">${downtown ? "312-555-0130" : "312-555-0145"}</a></p><p><a href="/demo-site/locations">View both locations</a></p></section>`;
 }
 
-export async function GET(_request: Request, { params }: { params: Promise<{ slug?: string[] }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ slug?: string[] }> }) {
   const path = `/${((await params).slug ?? []).join("/")}`;
+  const openChat = new URL(request.url).searchParams.get("chat") === "open";
   const page = demoPages.find(([route]) => route === path);
   if (!page) return new Response("Page not found", { status: 404 });
   const [, title, content] = page;
@@ -42,7 +43,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} | BrightSmile Dental Group</title><link rel="stylesheet" href="/demo-site.css"></head>
 <body>
-  <div class="demo-banner">DentalChat Pilot demo · Fictional practice <a href="/">Back to DentalChat Pilot</a></div>
+  <div class="demo-banner">DentalChat Pilot demo · Fictional practice <a href="/">Back to DentalChat Pilot</a><a href="/#request-demo">Request a practice demo</a></div>
   <header class="site-head"><div class="wrap"><a class="logo" href="/demo-site">BrightSmile <span>Dental Group</span></a>
     <nav aria-label="Main navigation">${links}</nav></div></header>
   <main>
@@ -53,7 +54,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
     <div class="wrap">${extraContent(path)}</div>
   </main>
   <footer class="site-foot"><div class="wrap">BrightSmile Dental Group · Downtown &amp; Westside · Fictional demo site</div></footer>
-  <script src="/widget.js" data-practice-id="${DEMO_WIDGET_ID}" async></script>
+  <script src="/widget.js" data-practice-id="${DEMO_WIDGET_ID}" data-open="${openChat}" async></script>
 </body></html>`;
   return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } });
 }

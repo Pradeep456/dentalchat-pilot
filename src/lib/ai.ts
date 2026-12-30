@@ -4,7 +4,7 @@ import { matchDocumentChunks } from "@/lib/db";
 import { DEMO_PRACTICE_ID } from "@/lib/demo";
 import { localEmbedding, LOCAL_EMBEDDING_MODEL, tokenize } from "@/lib/embedding";
 import { getOfficeHours } from "@/lib/hours";
-import type { LeadIntent, Location, MatchedChunk } from "@/lib/types";
+import type { DocumentChunk, LeadIntent, Location, MatchedChunk } from "@/lib/types";
 
 const fallback = "I couldn’t find an answer in the practice’s website content. You can leave your contact details and the office can follow up.";
 const embeddingDimensions = 1536;
@@ -180,9 +180,9 @@ function selectedPassages(content: string | null | undefined, candidates: Return
   ).slice(0, 2).map((index) => candidates[index]);
 }
 
-export async function answerPracticeQuestion({ practiceId, question, locations, locationId, previousLocationId, now }: {
+export async function answerPracticeQuestion({ practiceId, question, locations, locationId, previousLocationId, now, demoChunks }: {
   practiceId: string; question: string; locations: Location[]; locationId?: string | null;
-  previousLocationId?: string | null; now?: Date;
+  previousLocationId?: string | null; now?: Date; demoChunks?: DocumentChunk[];
 }) {
   const practiceLocations = locations.filter((location) => location.practice_id === practiceId);
   const location = practiceLocations.find(({ id }) => id === locationId) ??
@@ -216,7 +216,7 @@ export async function answerPracticeQuestion({ practiceId, question, locations, 
       const chunks = await matchDocumentChunks({
         practiceId, locationId: location?.id ?? null, embedding, model,
         query: question, minSimilarity: provider === "local" ? 0.18 : 0.35,
-      });
+      }, demoChunks);
       const candidates = passages(chunks);
       const selected = candidates.length === 0 ? []
         : provider === "gemini" ? await geminiPassages(question, candidates)
@@ -237,8 +237,9 @@ export async function answerPracticeQuestion({ practiceId, question, locations, 
   const closedText = closed && hours && !wantsHours
     ? [office && !location ? `${office.name} office\n` : "", hours.statusText, "\n", hours.hoursSummary].join("")
     : "";
+  const unanswered = demoChunks ? "I couldn’t find that in BrightSmile’s information. You can try a sample inquiry below." : fallback;
   return {
-    answer: [answer || fallback, closedText].filter(Boolean).join("\n\n"),
+    answer: [answer || unanswered, closedText].filter(Boolean).join("\n\n"),
     sources, grounded, intent, locationId: location?.id ?? null, needsLocation, hours, shouldCaptureLead,
   };
 }

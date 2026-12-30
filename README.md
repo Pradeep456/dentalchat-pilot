@@ -19,7 +19,15 @@ With no provider credentials, the app uses a seeded, single-process local demo s
 
 The BrightSmile demo website lives at `/demo-site`. Set `NEXT_PUBLIC_APP_URL` to the origin where the Next.js app is running if it is not `http://localhost:3000`. Only that origin's demo pages may be crawled over a private address.
 
-Open the seeded dashboard from the home page or log in with `demo@brightsmile.dental` / `demo1234`. The public demo login and seeded widget are available only in local mode. To use your own practice, sign up, add a website in **Knowledge Base**, and copy the one-script embed code from **Setup & Embed**.
+The home page has a guided after-hours demo with fictional questions and inbox previews. With Supabase configured, `/demo-site` also offers free-text chat using only the BrightSmile sample pages. It does not create conversations, submit leads, send email, or call an AI provider. Use fictional information only.
+
+In local mode the demo widget instead writes to the seeded practice so you can test the dashboard. Open it from the home page footer or log in with `demo@brightsmile.dental` / `demo1234`. The demo login is local only. To use your own practice, sign up, add a website in **Knowledge Base**, and copy the one-script embed code from **Setup & Embed**.
+
+## Practice demo requests
+
+The optional **Request a practice demo** form at `/#request-demo` is for prospective dental teams, not patients. It sends only the practice name and work email to `POST /api/practice-demo-requests`. Trying the patient demo does not submit this form. There is no account creation, automatic email or appointment booking.
+
+Apply `006_practice_demo_requests.sql` before enabling hosted requests. Review `public.practice_demo_requests` in the Supabase Table Editor and follow up manually. The server can insert requests; anonymous visitors and signed-in practices have no table access. Identical requests on the same UTC day count once. In local mode the separate `practiceDemoRequests` collection is in the private demo store; use fictional contact details.
 
 ## Test an external embed
 

@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { BookOpen, Code2, Inbox, LogOut, MapPin, MessageCircle, MessagesSquare } from "lucide-react";
+import { BookOpen, Code2, Inbox, LogOut, MapPin, MessagesSquare } from "lucide-react";
+import { Wordmark } from "@/components/wordmark";
 import { browserApi, errorText } from "@/lib/browser-api";
 import type { Practice } from "@/lib/types";
 import { KnowledgeTab } from "./knowledge-tab";
@@ -43,7 +43,7 @@ export function Dashboard({ initialPractice }: { initialPractice: Practice }) {
     <div className="dashboard">
       <header className="site-header">
         <div className="site-frame site-header-inner">
-          <Link href="/" className="dc-wordmark"><MessageCircle size={19} aria-hidden="true" /> DentalChat Pilot</Link>
+          <Wordmark />
           <button type="button" className="dc-button" onClick={logout} disabled={loggingOut}><LogOut size={16} aria-hidden="true" /> {loggingOut ? "Logging out…" : "Log out"}</button>
         </div>
       </header>

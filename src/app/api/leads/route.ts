@@ -1,6 +1,6 @@
 import {
   api, ApiError, emailAddress, jsonBody, optionalId, parseIntent, phoneNumber, preflight,
-  publicIntent, requiredText, requirePractice, widgetPracticeId,
+  publicIntent, requiredText, requirePractice, widgetTarget,
 } from "@/lib/api";
 import { createLead, getConversation, getPractice, listLeads, listLocations } from "@/lib/db";
 import { sendLeadNotification } from "@/lib/email";
@@ -22,7 +22,8 @@ export const GET = api(async () => {
 
 export const POST = api(async (request) => {
   const body = await jsonBody(request);
-  const practiceId = widgetPracticeId(body.practiceId);
+  const { practiceId, demo } = widgetTarget(body.practiceId);
+  if (demo) throw new ApiError(403, "This demo does not accept real inquiries.");
   const locationId = optionalId(body.locationId, "locationId");
   const conversationId = optionalId(body.conversationId, "conversationId");
   const name = requiredText(body.name, "name", 120);

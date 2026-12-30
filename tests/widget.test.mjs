@@ -30,7 +30,8 @@ class Element {
   attachShadow() { this.shadowRoot = new Element("shadow"); return this.shadowRoot; }
   addEventListener(name, callback) { this.listeners[name] = callback; }
   emit(name) { return this.listeners[name]?.({ preventDefault() {} }); }
-  focus() {}
+  getRootNode() { return this.parent ? this.parent.getRootNode() : this; }
+  focus() { this.getRootNode().activeElement = this; }
   remove() { this.parent.children = this.parent.children.filter((child) => child !== this); }
   getBoundingClientRect() { return { top: 0 }; }
   all(predicate) { return this.children.flatMap((child) => [...(predicate(child) ? [child] : []), ...child.all(predicate)]); }
@@ -146,4 +147,74 @@ test("widget ignores empty embeds and recovers from a config failure using the A
   assert.equal(root.one((node) => node.tag === "select").hidden, true);
   root.one((node) => node.textContent === "Book / Contact Us").emit("click");
   assert.equal(root.one((node) => node.className === "lead").elements.namedItem("locationId"), undefined);
+});
+
+test("the hosted demo sends questions without visitor IDs and previews inquiries locally", async () => {
+  const { root, requests } = widget({
+    practiceId: "practice_demo_brightsmile",
+    serve(url) {
+      if (url.endsWith("/config")) return success({ sampleOnly: true, locations: offices });
+      if (url.endsWith("/chat")) return success({ reply: "Yes.", detectedIntent: "insurance", suggestLeadCapture: true });
+      throw new Error("Unexpected request");
+    },
+  });
+  await setImmediate();
+  const button = (label) => root.one((node) => node.tag === "button" && node.textContent === label);
+  button("Do you accept Delta Dental?").emit("click");
+  await setImmediate();
+  assert.equal(requests[1].values.visitorId, undefined);
+  assert.equal(requests[1].values.message, "Do you accept Delta Dental?");
+  button("Try a sample inquiry").emit("click");
+  assert.equal(root.activeElement.attributes["aria-label"], "Sample inquiry");
+  assert.equal(root.activeElement.tabIndex, -1);
+  button("Back to chat").emit("click");
+  assert.equal(root.one((node) => node.className === "lead sample"), undefined);
+  assert.equal(root.activeElement, button("Try a sample inquiry"));
+  button("Try a sample inquiry").emit("click");
+  const lead = root.one((node) => node.className === "lead sample");
+  for (const name of ["name", "phone", "email", "message"]) {
+    assert.equal(lead.elements.namedItem(name).readOnly, true);
+  }
+  lead.elements.namedItem("locationId").value = "westside";
+  await lead.emit("submit");
+  assert.ok(root.one((node) => node.textContent.includes("Westside inbox")));
+  assert.equal(root.activeElement, button("Try a sample inquiry"));
+  assert.equal(requests.length, 2);
+  button("Try a sample inquiry").emit("click");
+  const composer = root.one((node) => node.className === "composer");
+  const input = composer.one((node) => node.tag === "input");
+  input.focus();
+  input.value = "What are your hours?";
+  composer.emit("submit");
+  await setImmediate();
+  assert.equal(root.activeElement, input);
+  assert.equal(root.one((node) => node.className === "lead sample"), undefined);
+  assert.equal(requests[2].values.message, "What are your hours?");
+  assert.equal(button("Try a sample inquiry").disabled, false);
+});
+
+test("opening or returning to the sample form starts at its top even in a short chat window", async () => {
+  const { root } = widget({ serve: () => success({ sampleOnly: true, locations: offices }) });
+  await setImmediate();
+  const pick = (name) => root.one((node) => node.className === name);
+  const stream = pick("stream");
+  pick("launcher").emit("click");
+  stream.scrollTop = 120;
+  stream.scrollHeight = 760;
+  stream.getBoundingClientRect = () => ({ top: 80 });
+  const append = stream.append.bind(stream);
+  stream.append = (form) => {
+    append(form);
+    form.getBoundingClientRect = () => ({ top: 80 + 310 - stream.scrollTop });
+  };
+  root.one((node) => node.textContent === "Try a sample inquiry").emit("click");
+  const form = pick("lead sample");
+  assert.equal(root.activeElement, form);
+  assert.equal(form.getBoundingClientRect().top, 92);
+  stream.scrollTop = 430;
+  pick("close").emit("click");
+  assert.equal(root.activeElement, pick("launcher"));
+  pick("launcher").emit("click");
+  assert.equal(root.activeElement, form);
+  assert.equal(form.getBoundingClientRect().top, 92);
 });

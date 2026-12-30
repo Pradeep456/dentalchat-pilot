@@ -1,5 +1,5 @@
 import { answerPracticeQuestion } from "@/lib/ai";
-import { api, ApiError, jsonBody, locationFields, optionalId, optionalText, preflight, publicIntent, requiredText, widgetPracticeId } from "@/lib/api";
+import { api, ApiError, jsonBody, locationFields, optionalId, optionalText, preflight, publicIntent, requiredText, widgetTarget } from "@/lib/api";
 import { appendConversationTurn, getConversation, getPractice, listLocations, saveConversation } from "@/lib/db";
 import type { ChatMessage } from "@/lib/types";
 
@@ -7,17 +7,17 @@ export const OPTIONS = preflight("POST");
 
 export const POST = api(async (request) => {
   const body = await jsonBody(request);
-  const practiceId = widgetPracticeId(body.practiceId);
+  const { practiceId, demo } = widgetTarget(body.practiceId);
   const conversationId = optionalId(body.conversationId, "conversationId");
   const visitorId = optionalText(body.visitorId, "visitorId", 128);
   const locationId = optionalId(body.locationId, "locationId");
   const question = requiredText(body.message, "message", 1_200);
 
-  const practice = await getPractice(practiceId);
-  if (!practice) throw new ApiError(404, "Practice not found.");
+  if (demo && conversationId) throw new ApiError(404, "Conversation not found.");
+  if (!demo && !(await getPractice(practiceId))) throw new ApiError(404, "Practice not found.");
   const [conversation, locations] = await Promise.all([
     conversationId ? getConversation(practiceId, conversationId) : null,
-    listLocations(practiceId),
+    demo ? demo.locations : listLocations(practiceId),
   ]);
   if (conversationId && (!conversation || (conversation.visitor_id && conversation.visitor_id !== visitorId))) {
     throw new ApiError(404, "Conversation not found.");
@@ -26,18 +26,18 @@ export const POST = api(async (request) => {
   if (locationId && !locations.some(({ id }) => id === locationId)) throw new ApiError(404, "Location not found.");
 
   const answer = await answerPracticeQuestion({
-    practiceId, question, locations, locationId, previousLocationId: conversation?.location_id,
+    practiceId, question, locations, locationId, previousLocationId: conversation?.location_id, demoChunks: demo?.documentChunks,
   });
   const timestamp = new Date().toISOString();
   const messages: ChatMessage[] = [
     { role: "user", content: question, created_at: timestamp },
     { role: "assistant", content: answer.answer, created_at: timestamp },
   ];
-  const saved = conversationId
+  const saved = demo ? null : conversationId
     ? await appendConversationTurn(practiceId, conversationId, answer.locationId, messages, visitorId)
     : await saveConversation(practiceId, answer.locationId, messages, undefined, visitorId);
   return Response.json({
-    conversationId: saved.id,
+    conversationId: saved?.id,
     reply: answer.answer,
     detectedIntent: publicIntent(answer.intent),
     suggestLeadCapture: answer.shouldCaptureLead,

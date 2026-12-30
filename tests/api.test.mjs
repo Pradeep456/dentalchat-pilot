@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +17,7 @@ import { GET as listKnowledge, POST as addKnowledge } from "@/app/api/knowledge/
 import { DELETE as removeKnowledge } from "@/app/api/knowledge/[docId]/route";
 import { GET as cachedOffices, POST as extractOffices } from "@/app/api/locations/extract/route";
 import { GET as listLeads, POST as addLead } from "@/app/api/leads/route";
+import { POST as requestDemo } from "@/app/api/practice-demo-requests/route";
 import { GET as conversations } from "@/app/api/conversations/route";
 import { GET as widget } from "@/app/api/widget/[practiceId]/config/route";
 import { DEMO_LOGIN_EMAIL, DEMO_LOGIN_PASSWORD, DEMO_PRACTICE_ID, DEMO_WIDGET_ID } from "@/lib/demo";
@@ -378,7 +379,108 @@ test("public demo alias resolves to the seeded dashboard, site widget, and chat"
   assert.equal((await call(me, "GET")).data.locations.length, 2);
   const config = await call(widget, "GET", undefined, { params: { practiceId: DEMO_WIDGET_ID } });
   assert.equal(config.data.practiceName, "BrightSmile Dental Group");
+  assert.equal(config.data.sampleOnly, undefined);
   const reply = await post(chat, { practiceId: DEMO_WIDGET_ID, message: "Do you offer dental implants?" });
   assert.match(reply.data.reply, /offer dental implants/);
+  assert.ok(reply.data.conversationId);
   assert.equal((await call(indexedPages, "GET")).data.pages.length, 8);
+});
+
+test("signed-out demo requests validate business details and stay out of practice inboxes", async () => {
+  cookieJar.clear();
+  const readData = async () => JSON.parse(await readFile(join(directory, ".data/dentalchat-store.json"), "utf8"));
+  const input = { practiceName: "  Oak  Dental ", workEmail: " Office@Oak.Example " };
+  assert.equal((await post(chat, { practiceId: DEMO_WIDGET_ID, message: "Are you open on Saturdays?" })).response.status, 200);
+  const before = await readData();
+  assert.equal((await post(requestDemo, input, { origin: "https://other.example" })).response.status, 403);
+  for (const invalid of [
+    { practiceName: " " }, { practiceName: "x".repeat(121) }, { workEmail: "a@invalid" }, { workEmail: null },
+    { practiceId: DEMO_WIDGET_ID }, { message: "sample patient question" },
+  ]) {
+    assert.equal((await post(requestDemo, { ...input, ...invalid })).response.status, 400);
+  }
+  assert.deepEqual(await readData(), before);
+  const result = await post(requestDemo, input, { origin: requestOrigin });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.response.headers.get("access-control-allow-origin"), null);
+  assert.equal(result.response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(result.data, { received: true });
+  const retry = await post(requestDemo, { practiceName: "oak dental", workEmail: "office@oak.example" });
+  assert.deepEqual(retry.data, result.data);
+  const { practiceDemoRequests, ...rest } = await readData();
+  assert.deepEqual(rest, before);
+  assert.equal(practiceDemoRequests.length, 1);
+  assert.equal(practiceDemoRequests[0].practice_name, "Oak Dental");
+  assert.equal(practiceDemoRequests[0].work_email, "office@oak.example");
+  assert.ok(Date.parse(practiceDemoRequests[0].created_at));
+});
+
+test("hosted demo requests only write to the sales table and do not mask database failures", async (t) => {
+  const settings = {
+    VERCEL: "1", NEXT_PUBLIC_SUPABASE_URL: "https://db.example.test",
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "test", SUPABASE_SERVICE_ROLE_KEY: "test",
+    GEMINI_API_KEY: "test", RESEND_API_KEY: "test",
+  };
+  Object.assign(process.env, settings);
+  t.after(() => { for (const key of Object.keys(settings)) delete process.env[key]; });
+  let code = "";
+  const remote = t.mock.method(globalThis, "fetch", async (url, options) => {
+    const request = new Request(url, options);
+    assert.equal(request.method, "POST");
+    assert.equal(request.url, "https://db.example.test/rest/v1/practice_demo_requests");
+    assert.deepEqual(await request.json(), { practice_name: "Oak Dental", work_email: "office@oak.example" });
+    if (code) return Response.json({ code, message: "Private database error" }, { status: 409 });
+    return new Response(null, { status: 201 });
+  });
+  const submit = () => post(requestDemo, { practiceName: "Oak Dental", workEmail: "OFFICE@oak.example" });
+  assert.deepEqual((await submit()).data, { received: true });
+  code = "23505";
+  assert.deepEqual((await submit()).data, { received: true });
+  code = "42501";
+  const failure = await submit();
+  assert.equal(failure.response.status, 500);
+  assert.deepEqual(failure.data, { error: "The request could not be completed." });
+  assert.equal(remote.mock.callCount(), 3);
+});
+
+test("hosted BrightSmile chat is stateless and cannot read or write practice data", async (t) => {
+  const settings = {
+    VERCEL: "1", NEXT_PUBLIC_SUPABASE_URL: "https://db.example.test",
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "test", SUPABASE_SERVICE_ROLE_KEY: "test",
+    GEMINI_API_KEY: "test", RESEND_API_KEY: "test",
+  };
+  Object.assign(process.env, settings);
+  t.after(() => { for (const key of Object.keys(settings)) delete process.env[key]; });
+  const remote = t.mock.method(globalThis, "fetch", async () => { throw new Error("Unexpected provider call"); });
+
+  const practiceId = DEMO_WIDGET_ID;
+  const { data: config, response } = await call(widget, "GET", undefined, { params: { practiceId } });
+  assert.equal(response.status, 200);
+  assert.equal(config.practiceId, practiceId);
+  assert.equal(config.sampleOnly, true);
+  assert.deepEqual(config.locations.map((office) => office.name), ["Downtown", "Westside"]);
+  assert.doesNotMatch(JSON.stringify(config), /@|owner_id|notification_email/);
+
+  const ask = (message, extra) => post(chat, { practiceId, message, ...extra });
+  const coverage = await ask("Do you accept Delta Dental?");
+  assert.equal(coverage.response.status, 200);
+  assert.match(coverage.data.reply, /BrightSmile accepts Delta Dental/);
+  assert.equal(coverage.data.conversationId, undefined);
+  assert.equal((await ask("What are your hours?")).data.needsLocationSelection, true);
+  const west = await ask("What are your hours?", { locationId: config.locations[1].id });
+  assert.match(west.data.reply, /Sat: 9:00 AM–1:00 PM/);
+  assert.equal(west.data.selectedLocationId, config.locations[1].id);
+  assert.match((await ask("Can I book a Saturday cleaning?", { locationId: config.locations[0].id })).data.reply, /closed on weekends/);
+  assert.match((await ask("Can I book a Saturday cleaning?", { locationId: config.locations[1].id })).data.reply, /wait for the team to confirm/);
+  assert.match((await ask("Are you taking new patients?")).data.reply, /taking new patients/);
+  const services = await ask("What services do you provide?");
+  assert.match(services.data.reply, /cleanings, exams/);
+  assert.match(services.data.sources[0].url, /\/demo-site\/services$/);
+  assert.match((await ask("Do you accept Medicaid?")).data.reply, /couldn’t find/);
+  assert.match((await ask("How much do veneers cost?")).data.reply, /couldn’t find/);
+  assert.equal((await ask("Hello", { conversationId: DEMO_PRACTICE_ID })).response.status, 404);
+  assert.equal((await ask("Hello", { locationId: DEMO_PRACTICE_ID })).response.status, 404);
+  assert.equal((await post(addLead, { practiceId })).response.status, 403);
+  assert.equal((await post(addLead, { practiceId: DEMO_PRACTICE_ID })).response.status, 403);
+  assert.equal(remote.mock.callCount(), 0);
 });

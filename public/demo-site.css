@@ -4,8 +4,10 @@ body { margin: 0; }
 a { color: #155c73; text-underline-offset: 3px; }
 a:focus-visible { outline: 3px solid #177492; outline-offset: 3px; }
 .wrap { width: min(1040px, calc(100% - 38px)); margin-inline: auto; }
-.demo-banner { padding: 6px 12px; background: #173347; color: #fff; font-size: .83rem; text-align: center; }
-.demo-banner a { margin-left: 11px; color: #fff; }
+.demo-banner { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px 18px; padding: 8px 12px; background: #102746; color: #fff; font-size: .83rem; text-align: center; }
+.demo-banner a { color: #fff; }
+.demo-banner a:last-child { font-weight: 700; color: #bfe4ff; }
+.demo-banner a:focus-visible { outline-color: #fff; }
 .site-head { background: #fff; border-bottom: 1px solid #d7e6ed; }
 .site-head .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 22px; padding-block: 15px; }
 .logo { color: #174b62; font-size: 1.22rem; font-weight: 820; letter-spacing: -.035em; text-decoration: none; }

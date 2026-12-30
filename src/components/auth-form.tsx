@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
-import { ArrowRight, MessageCircle } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { browserApi, errorText } from "@/lib/browser-api";
+import { Wordmark } from "./wordmark";
 
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const router = useRouter();
@@ -37,18 +38,18 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   return (
     <main className="auth-page">
       <section className="dc-card auth-card">
-        <Link className="dc-wordmark" href="/"><MessageCircle size={19} aria-hidden="true" /> DentalChat Pilot</Link>
+        <Wordmark />
         <h1>{signingUp ? "Create your practice account" : "Practice login"}</h1>
         <p className="dc-muted">{signingUp ? "Set up your website assistant and start capturing inquiries." : "Sign in to manage your chatbot and patient inquiries."}</p>
         {confirmation ? (
           <p className="dc-alert" role="status">Check your email and follow the confirmation link to finish setting up your practice.</p>
         ) : (
-          <form className="dc-form" onSubmit={submit}>
+          <form className="dc-form" method="post" onSubmit={submit}>
             {signingUp && <label>Practice name<input name="practiceName" autoComplete="organization" maxLength={120} required /></label>}
             <label>Email<input name="email" type="email" autoComplete="email" maxLength={254} required /></label>
             <label>Password<input name="password" type="password" autoComplete={signingUp ? "new-password" : "current-password"} minLength={signingUp ? 8 : undefined} maxLength={72} required /></label>
             {signingUp && <>
-              <label>Website <span className="dc-muted">(optional)</span><input name="websiteUrl" type="url" autoComplete="url" placeholder="https://yourpractice.com" maxLength={2048} /></label>
+              <label><span>Website <span className="dc-muted">(optional)</span></span><input name="websiteUrl" type="url" autoComplete="url" placeholder="https://yourpractice.com" maxLength={2048} /></label>
               <label>Notification email<input name="notificationEmail" type="email" autoComplete="off" maxLength={254} required /><small>New inquiries will be sent here.</small></label>
             </>}
             {error && <p className="dc-alert dc-error" role="alert">{error}</p>}
@@ -59,7 +60,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         )}
         <p className="auth-switch">
           {signingUp ? "Already have an account? " : "New to DentalChat Pilot? "}
-          <Link className="dc-link" href={signingUp ? "/login" : "/signup"}>{signingUp ? "Log in" : "Practice Sign Up"}</Link>
+          <Link className="dc-link" href={signingUp ? "/login" : "/signup"}>{signingUp ? "Log in" : "Create a practice account"}</Link>
         </p>
       </section>
     </main>
